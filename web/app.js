@@ -4,8 +4,9 @@ const STORE_KEY = 'pianzhi.spec.v1';
 const DRAFTS_KEY = 'pianzhi.drafts.v1';
 const MAX_DRAFTS = 20;
 const CARD_W = 1242;
-const PREVIEW_CARD_W = 420; // 预览里一张卡显示的宽度
-const GAP = 72; // 和 cards.css 里 #stage 的 gap 一致
+// 预览缩放：卡片按可用高度放大，但一张卡最宽显示 600px，最窄 200px。长图按宽度放。
+const MAX_SCALE = 600 / CARD_W;
+const MIN_SCALE = 200 / CARD_W;
 
 const SAMPLE = {
   title: '把字排好，是一种体贴',
@@ -28,7 +29,7 @@ const scroller = $('scroller');
 let spec = load();
 let drafts = loadDrafts();
 let frameReady = false;
-let lastSize = { width: CARD_W, height: 1660, pages: 1 };
+let lastSize = { width: CARD_W, height: 1660, pages: 1, long: false };
 let renderId = 0;
 
 // ---------- 状态 ----------
@@ -168,7 +169,7 @@ addEventListener('message', (e) => {
     const dims = size.h ? `${size.w} × ${size.h}` : `${size.w} × 自适应`;
     $('info').textContent = `${e.data.pages} 张 · ${dims}`;
   } else if (e.data?.type === 'size') {
-    lastSize = { ...lastSize, height: e.data.height };
+    lastSize = { ...lastSize, width: e.data.width, height: e.data.height };
     layoutFrame();
   } else if (e.data?.type === 'card') {
     const { action, index } = e.data;
@@ -182,19 +183,26 @@ function flashCard(index, action, text) {
   frame.contentWindow.postMessage({ type: 'flash', index, action, text }, '*');
 }
 
-function layoutFrame() {
-  const avail = scroller.clientWidth - 2 * parseFloat(getComputedStyle(scroller).paddingLeft);
-  const scale = Math.min(PREVIEW_CARD_W, avail) / CARD_W;
-  const perRow = Math.max(1, Math.floor((avail / scale + GAP) / (CARD_W + GAP)));
-  const cols = Math.min(perRow, lastSize.pages || 1);
-  const innerW = cols * CARD_W + (cols - 1) * GAP;
+let layoutKey = '';
 
-  frame.style.width = `${innerW}px`;
-  frame.style.height = `${lastSize.height}px`;
+// 卡片横排成一行（iframe 里 #stage 的宽高已经包含四周留给投影的边距）。
+// 固定尺寸按窗口高度缩放，一屏放不下就横向滚动；长图按宽度缩放，竖向滚动。
+function layoutFrame() {
+  const { width, height, long } = lastSize;
+  const availW = scroller.clientWidth;
+  const availH = scroller.clientHeight;
+  const fit = long ? availW / width : availH / height;
+  const scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, fit));
+  const key = `${width}x${height}@${scale.toFixed(4)}`;
+  if (key === layoutKey) return; // 尺寸没变就不动，免得和 ResizeObserver 互相触发
+  layoutKey = key;
+
+  frame.style.width = `${width}px`;
+  frame.style.height = `${height}px`;
   frame.style.transform = `scale(${scale})`;
   frame.contentWindow.postMessage({ type: 'scale', scale }, '*');
-  box.style.width = `${innerW * scale}px`;
-  box.style.height = `${lastSize.height * scale}px`;
+  box.style.width = `${width * scale}px`;
+  box.style.height = `${height * scale}px`;
 }
 
 new ResizeObserver(() => frameReady && layoutFrame()).observe(scroller);
@@ -306,6 +314,9 @@ function paintControls() {
   btn.classList.toggle('has-img', !!spec.profile.avatar);
   $('avatar-img').src = spec.profile.avatar || '';
   $('avatar-clear').hidden = !spec.profile.avatar;
+  $('me-btn').classList.toggle('has-img', !!spec.profile.avatar);
+  $('me-img').src = spec.profile.avatar || '';
+  $('me-initial').textContent = [...(spec.profile.name || '').trim()][0] || '我';
 }
 
 function button(cls, onClick) {
@@ -424,6 +435,35 @@ function copyPng(card) {
     }
     if (fromCard) flashCard(page, 'copy', '已复制');
     return total > 1 ? `已复制第 ${page + 1} 张（共 ${total} 张）` : '已复制，可直接粘贴到微信';
+  });
+}
+
+// ---------- 更新（桌面端） ----------
+// 后台自动检查、自动下载；下好之后工具栏出现「重启更新」。手动检查时把下载进度也显示出来。
+
+function paintUpdate(s) {
+  const pill = $('update');
+  $('app-version').textContent = `片纸 ${s.current}`;
+  const show = (text, ready = false) => {
+    pill.hidden = false;
+    pill.textContent = text;
+    pill.disabled = !ready;
+    pill.classList.toggle('is-ready', ready);
+  };
+  if (s.status === 'ready') show(`新版本 ${s.version} · 重启更新`, true);
+  else if (s.manual && s.status === 'checking') show('正在检查更新…');
+  else if (s.manual && s.status === 'downloading') show(`正在下载 ${s.version}　${s.progress || 0}%`);
+  else pill.hidden = true;
+}
+
+if (desktop) {
+  $('about').hidden = false;
+  desktop.updateState().then(paintUpdate);
+  desktop.onUpdate(paintUpdate);
+  $('update').addEventListener('click', () => desktop.installUpdate());
+  $('check-update').addEventListener('click', () => {
+    $('profile').hidePopover();
+    desktop.checkUpdate();
   });
 }
 

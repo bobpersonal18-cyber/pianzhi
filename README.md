@@ -28,6 +28,21 @@ npm run dist:win  # Windows：dist/Pianzhi-Setup-<版本>-x64.exe（在 Mac 上�
 - 下载 Electron 走 GitHub，国内网络不通时可以加 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`
 - 图标源文件是 `build/icon.html`，改完运行 `npm run icon`
 
+### 自动更新
+
+装好 0.6 以后的版本，应用会在启动 8 秒后、之后每 6 小时去 GitHub Releases 检查一次新版本，在后台下载。下好后工具栏出现「新版本 x.y.z · 重启更新」，点一下就完成；不点的话，下次退出时也会自动装上。手动检查：macOS 菜单「片纸 → 检查更新…」，或者点左上角的头像按钮，在弹层底部点「检查更新」。
+
+- Windows 用 electron-updater（NSIS 安装包）
+- macOS 没有苹果开发者签名，标准的更新框架不认，所以是自己写的更新器：下载 zip → 校验 SHA-512 → 检查签名完整 → 退出后替换「应用程序」里的片纸 → 重新打开。应用需要放在「应用程序」等可写的位置，直接从 dmg 里运行不会更新
+
+### 发布新版本
+
+```bash
+npm run release -- patch
+```
+
+会依次：版本号 +0.0.1 并提交 → 打包 macOS 和 Windows → 打 tag、推送到 GitHub → 发布 Release（安装包 + 自动更新用的 `latest.yml`、`latest-mac.yml`、zip、blockmap）。改动大用 `minor`，也可以直接写版本号；`--notes 说明.md` 指定更新说明。需要先 `gh auth login`。
+
 ### 安装包大小
 
 安装包约 126MB，其中一百多兆是 Electron 自带的 Chromium，这是本机出图和服务端结果完全一致的代价。其余部分已经尽量压缩：

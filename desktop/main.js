@@ -8,6 +8,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pdfPage } from '../core/templates.js';
+import { createUpdater, openReleasesPage } from './updater.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORIGIN = 'app://pianzhi';
@@ -31,6 +32,7 @@ if (!SELFTEST && !app.requestSingleInstanceLock()) app.quit();
 
 let win = null;
 let lastDir = app.getPath('downloads');
+let updater = null;
 
 app.whenReady().then(async () => {
   protocol.handle('app', serve);
@@ -47,11 +49,20 @@ app.whenReady().then(async () => {
   // 在任何地方复制一段文字，按快捷键就把它放进编辑器。
   globalShortcut.register(SHORTCUT, pasteClipboard);
   nativeTheme.on('updated', paintWindowChrome);
+
+  updater = createUpdater(onUpdateState);
+  ipcMain.handle('pianzhi:update-install', () => updater.install());
+  ipcMain.handle('pianzhi:update-state', () => updater.state);
+  ipcMain.handle('pianzhi:update-check', () => updater.check(true));
+  updater.start();
 });
 
 app.on('second-instance', () => showWindow());
 app.on('activate', () => showWindow());
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  updater?.installOnQuit(); // 新版本已下好但没点「重启更新」：退出时顺手装上
+});
 app.on('window-all-closed', () => {
   if (!IS_MAC) app.quit();
 });
@@ -256,13 +267,45 @@ async function selftest() {
   }
 }
 
+// ---------- 更新 ----------
+
+function onUpdateState(state) {
+  win?.webContents.send('pianzhi:update', state);
+  if (!state.manual) return;
+  // 从菜单手动检查时，「已是最新」和出错也要给个明确的答复。
+  if (state.status === 'latest') {
+    dialog.showMessageBox(win, { message: '已是最新版本', detail: `片纸 ${state.current}`, buttons: ['好'] });
+  } else if (state.status === 'error') {
+    dialog.showMessageBox(win, { type: 'warning', message: '检查更新失败', detail: state.message, buttons: ['好', '去 GitHub 下载'] })
+      .then(({ response }) => response === 1 && openReleasesPage());
+  }
+}
+
+function checkForUpdates() {
+  updater?.check(true);
+}
+
 // ---------- 菜单 ----------
 // Windows 上标题栏是隐藏的，菜单不显示，但快捷键照样生效。
 
 function buildMenu() {
   const send = (channel) => () => win?.webContents.send(channel);
   const template = [
-    ...(IS_MAC ? [{ role: 'appMenu', label: '片纸' }] : []),
+    ...(IS_MAC
+      ? [{
+          label: '片纸',
+          submenu: [
+            { role: 'about', label: '关于片纸' },
+            { label: '检查更新…', click: checkForUpdates },
+            { type: 'separator' },
+            { role: 'hide', label: '隐藏片纸' },
+            { role: 'hideOthers', label: '隐藏其他' },
+            { role: 'unhide', label: '全部显示' },
+            { type: 'separator' },
+            { role: 'quit', label: '退出片纸' },
+          ],
+        }]
+      : []),
     {
       label: '文件',
       submenu: [
@@ -285,6 +328,7 @@ function buildMenu() {
       ],
     },
     { role: 'windowMenu', label: '窗口' },
+    ...(IS_MAC ? [] : [{ label: '帮助', submenu: [{ label: '检查更新…', click: checkForUpdates }, { label: `版本 ${app.getVersion()}`, enabled: false }] }]),
   ];
   return Menu.buildFromTemplate(template);
 }

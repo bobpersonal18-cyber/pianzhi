@@ -13,4 +13,8 @@ contextBridge.exposeInMainWorld('pianzhiDesktop', {
   onMenuExport: on('pianzhi:menu-export'),
   onMenuExportPdf: on('pianzhi:menu-export-pdf'),
   onMenuCopy: on('pianzhi:menu-copy'),
+  onUpdate: on('pianzhi:update'),
+  updateState: () => ipcRenderer.invoke('pianzhi:update-state'),
+  installUpdate: () => ipcRenderer.invoke('pianzhi:update-install'),
+  checkUpdate: () => ipcRenderer.invoke('pianzhi:update-check'),
 });

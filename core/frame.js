@@ -53,6 +53,11 @@ export async function renderCards(input) {
 
   finish(pages, ctx);
   if (cover) finishCover(cover);
+  // 只有一页、放大后仍然只占一小半时，把正文放到视觉中心（略高于正中），
+  // 看起来是有意的留白，而不是没写完。多页时保持顶端对齐，翻页时页首对得齐。
+  if (!ctx.long && pages.length === 1 && usedHeight(pages[0].body) / pages[0].body.clientHeight < 0.62) {
+    pages[0].body.classList.add('is-sparse');
+  }
   if (!isExport) addCardActions();
   return { pages: pages.length + (cover ? 1 : 0) };
 }
@@ -489,9 +494,9 @@ ready.then(() => {
     if (e.data?.type !== 'render') return;
     const res = await renderCards(e.data.spec);
     if (!res) return;
-    parent.postMessage({ type: 'rendered', id: e.data.id, pages: res.pages, width: stage.scrollWidth, height: stage.scrollHeight }, '*');
+    parent.postMessage({ type: 'rendered', id: e.data.id, pages: res.pages, long: !SIZES[normalize(e.data.spec).size].h, width: stage.scrollWidth, height: stage.scrollHeight }, '*');
   });
-  // 外层改了 iframe 宽度后卡片会重新换行，高度跟着变。
-  new ResizeObserver(() => parent.postMessage({ type: 'size', height: stage.scrollHeight }, '*')).observe(stage);
+  // 字体晚到、图片解码之后尺寸可能还会变，告诉外层重新排。
+  new ResizeObserver(() => parent.postMessage({ type: 'size', width: stage.scrollWidth, height: stage.scrollHeight }, '*')).observe(stage);
   parent.postMessage({ type: 'ready' }, '*');
 });
