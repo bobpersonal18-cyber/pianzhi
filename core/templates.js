@@ -19,7 +19,7 @@ export const FONT_SCALES = {
 export const TEMPLATES = {
   paper: {
     name: '纸',
-    desc: 'Kami 羊皮纸 · 今楷',
+    desc: '羊皮纸 · 楷体',
     baseFs: 44,
     head: ['source'],
     foot: ['who', 'date'],

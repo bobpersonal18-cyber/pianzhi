@@ -46,6 +46,7 @@ body:not(.export) .card { box-shadow: 0 3px 8px rgba(0, 0, 0, 0.05), 0 28px 72px
   body:not(.export) .card { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06), 0 28px 72px rgba(0, 0, 0, 0.5); }
 }
 body.export #stage { display: block; padding: 0; }
+body.is-placeholder .card { opacity: 0.55; }
 body.export #stage > .card + .card { margin-top: 0; }
 
 /* PDF：每张卡片一页，背景色照印。页面尺寸和缩放由导出端按卡片大小给出（templates.js 的 pdfPage）。 */

@@ -19,7 +19,8 @@ export async function renderCards(input) {
   const size = SIZES[spec.size];
   const doc = parseText(spec.title, spec.body);
 
-  document.body.className = [`t-${spec.template}`, `p-${spec.palette}`, `s-${spec.size}`, isExport ? 'export' : ''].join(' ');
+  // placeholder：编辑器在没内容时送来的示范卡，淡一点显示，不带「复制 / 导出」。
+  document.body.className = [`t-${spec.template}`, `p-${spec.palette}`, `s-${spec.size}`, isExport ? 'export' : '', spec.placeholder ? 'is-placeholder' : ''].join(' ');
   const st = document.body.style;
   st.setProperty('--w', `${size.w}px`);
   st.setProperty('--h', size.h ? `${size.h}px` : 'auto');
@@ -58,7 +59,7 @@ export async function renderCards(input) {
   if (!ctx.long && pages.length === 1 && usedHeight(pages[0].body) / pages[0].body.clientHeight < 0.62) {
     pages[0].body.classList.add('is-sparse');
   }
-  if (!isExport) addCardActions();
+  if (!isExport && !spec.placeholder) addCardActions();
   return { pages: pages.length + (cover ? 1 : 0) };
 }
 

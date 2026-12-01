@@ -12,12 +12,11 @@
   <aside class="panel">
     <header class="brand">
       <span class="mark">片纸</span>
-      <span class="tagline">把文字排成一张好看的卡片</span>
       <button id="recent-btn" class="recent-btn" type="button" popovertarget="recent">最近</button>
       <button id="me-btn" class="me-btn" type="button" popovertarget="profile" aria-label="个人信息" title="个人信息"><img id="me-img" alt=""><span id="me-initial"></span></button>
     </header>
     <div id="recent" class="recent" popover>
-      <button id="new-draft" class="recent-new" type="button">新建空白</button>
+      <button id="new-draft" class="recent-new" type="button"><span class="i i-plus" aria-hidden="true"></span>新建空白</button>
       <ul id="recent-list" class="recent-list"></ul>
     </div>
     <div id="profile" class="sheet" popover>
@@ -29,7 +28,7 @@
         <div class="row">
           <label class="label">头像</label>
           <div class="avatar-pick">
-            <button id="avatar-btn" class="avatar-btn" type="button" aria-label="选择头像"><img id="avatar-img" alt=""></button>
+            <button id="avatar-btn" class="avatar-btn" type="button" aria-label="选择头像"><span class="i i-plus" aria-hidden="true"></span><img id="avatar-img" alt=""></button>
             <input id="avatar-file" type="file" accept="image/*" hidden>
             <button id="avatar-clear" class="link" type="button">移除</button>
           </div>
@@ -57,11 +56,27 @@
       </div>
     </div>
 
-    <section class="group">
+    <section class="group write">
       <input id="title" class="field title-field" placeholder="标题（可选）" autocomplete="off">
-      <textarea id="body" class="field body-field" spellcheck="false" placeholder="把文字贴在这里。&#10;每行一段，**重点** 会用强调色标出。&#10;支持 ## 小标题、> 引用、- 列表、1. 编号、--- 分隔。&#10;单独一行 === 表示在这里换页。"></textarea>
-      <input id="source" class="field sm source-field" placeholder="来源（可选）：摘自哪里，或原文链接" autocomplete="off">
+      <textarea id="body" class="field body-field" spellcheck="false" placeholder="把文字贴在这里，每行一段"></textarea>
+      <div class="write-foot">
+        <input id="source" class="field sm" placeholder="来源（可选）：摘自哪里，或原文链接" autocomplete="off">
+        <button id="syntax-btn" class="link" type="button" popovertarget="syntax">写法</button>
+      </div>
     </section>
+    <div id="syntax" class="pop syntax" popover>
+      <h3>写法</h3>
+      <dl>
+        <dt>换行</dt><dd>每行是一段</dd>
+        <dt><code>**重点**</code></dt><dd>用强调色标出</dd>
+        <dt><code># 标题</code></dt><dd>标题框空着时，第一行当标题</dd>
+        <dt><code>## 小标题</code></dt><dd>段落里的小标题</dd>
+        <dt><code>&gt; 引用</code></dt><dd>引用一段话</dd>
+        <dt><code>- 列表</code></dt><dd>也可以写 <code>1. 编号</code></dd>
+        <dt><code>---</code></dt><dd>分隔</dd>
+        <dt><code>===</code></dt><dd>单独一行，在这里换页</dd>
+      </dl>
+    </div>
 
     <section class="group">
       <h3>模板</h3>
@@ -101,10 +116,13 @@
       </div>
       <div class="actions">
         <span id="status" class="status" role="status"></span>
-        <button id="copy" class="btn" type="button">复制图片</button>
-        <button id="export-pdf" class="btn" type="button">导出 PDF</button>
-        <button id="export" class="btn primary" type="button">导出 PNG</button>
+        <button id="copy" class="btn" type="button">复制</button>
+        <button id="export-btn" class="btn primary" type="button" popovertarget="export-menu">导出<span class="i i-chevron" aria-hidden="true"></span></button>
       </div>
+    </div>
+    <div id="export-menu" class="pop menu" popover>
+      <button id="export" type="button"><span id="export-png-label">PNG 图片</span><kbd id="export-key-png"></kbd></button>
+      <button id="export-pdf" type="button"><span>PDF 文档</span><kbd id="export-key-pdf"></kbd></button>
     </div>
     <div id="scroller" class="scroller">
       <div id="frame-box" class="frame-box">

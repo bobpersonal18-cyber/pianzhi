@@ -21,10 +21,20 @@ const SAMPLE = {
 const desktop = window.pianzhiDesktop; // 桌面端由 preload 注入，网页版没有
 if (desktop) document.documentElement.classList.add('desktop', desktop.platform === 'darwin' ? 'mac' : 'win');
 
+// 快捷键只在桌面端有（菜单里注册的），按钮的悬停提示里写出来。
+const IS_MAC = desktop ? desktop.platform === 'darwin' : /Mac/.test(navigator.platform);
+const KEYS = IS_MAC
+  ? { copy: '⇧⌘C', png: '⌘E', pdf: '⇧⌘E' }
+  : { copy: 'Ctrl+Shift+C', png: 'Ctrl+E', pdf: 'Ctrl+Shift+E' };
+
 const $ = (id) => document.getElementById(id);
 const frame = $('frame');
 const box = $('frame-box');
 const scroller = $('scroller');
+
+// 跟着每条记录走的样式字段（见「最近记录」）
+const STYLE_KEYS = ['template', 'palette', 'size', 'fontSize', 'cover'];
+const pickStyle = (s) => Object.fromEntries(STYLE_KEYS.map((k) => [k, s[k]]));
 
 let spec = load();
 let drafts = loadDrafts();
@@ -55,19 +65,23 @@ function save() {
 }
 
 // ---------- 最近记录 ----------
-// 只存文字，模板和配色是全局设置。drafts[0] 永远是正在编辑的这一条，打字时实时更新。
+// 每条记录存文字和它的样式（模板、配色、尺寸、字号、封面），切回去时还是当初的样子。
+// 个人信息是全局的。drafts[0] 永远是正在编辑的这一条，打字、改样式时实时更新。
+
 
 function loadDrafts() {
   let list = [];
   try { list = JSON.parse(localStorage.getItem(DRAFTS_KEY)) || []; } catch {}
   if (!Array.isArray(list) || !list.length) return [draft(spec.title, spec.body, spec.source)];
   if (list[0].source == null) list[0].source = spec.source;
-  spec = { ...spec, title: list[0].title, body: list[0].body, source: list[0].source || '' };
+  if (!list[0].style) list[0].style = pickStyle(spec); // 0.6 以前的记录没有样式，沿用当前的
+  spec = { ...spec, ...list[0].style, title: list[0].title, body: list[0].body, source: list[0].source || '' };
   return list;
 }
 
+// 新的一条沿用当前的样式：接着写下一篇时，通常想要同样的样子。
 function draft(title = '', body = '', source = '') {
-  return { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, title, body, source, at: Date.now() };
+  return { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, title, body, source, style: pickStyle(spec), at: Date.now() };
 }
 
 function saveDrafts() {
@@ -89,7 +103,7 @@ function switchTo(d) {
   $('title').value = d.title;
   $('body').value = d.body;
   $('source').value = d.source || '';
-  update({ title: d.title, body: d.body, source: d.source || '' });
+  update({ ...(d.style || {}), title: d.title, body: d.body, source: d.source || '' });
 }
 
 function newDraft(body = '') {
@@ -139,6 +153,10 @@ function paintRecent() {
 function update(patch) {
   spec = { ...spec, ...patch };
   save();
+  if (STYLE_KEYS.some((k) => k in patch)) {
+    drafts[0] = { ...drafts[0], style: pickStyle(spec) };
+    saveDrafts();
+  }
   paintControls();
   schedule();
 }
@@ -151,9 +169,23 @@ function schedule() {
   timer = setTimeout(render, 180);
 }
 
+// 还没写东西时，预览里放一张浅色的示范卡：用当前的模板和配色，把写法直接排出来给人看。
+const GUIDE = {
+  title: '在左边写下第一句话',
+  body: [
+    '每行是一段。**两个星号**中间的字，会用强调色标出。',
+    '## 小标题这样写',
+    '> 引用这样写',
+    '- 列表这样写',
+    '单独一行写三个等号 ===，就在那里换页。',
+  ].join('\n'),
+};
+const isEmpty = () => !spec.title.trim() && !spec.body.trim();
+
 function render() {
   if (!frameReady) return;
-  frame.contentWindow.postMessage({ type: 'render', id: ++renderId, spec }, '*');
+  const shown = isEmpty() ? { ...spec, ...GUIDE, source: '', cover: false, placeholder: true } : spec;
+  frame.contentWindow.postMessage({ type: 'render', id: ++renderId, spec: shown }, '*');
 }
 
 addEventListener('message', (e) => {
@@ -165,9 +197,7 @@ addEventListener('message', (e) => {
   } else if (e.data?.type === 'rendered') {
     lastSize = e.data;
     layoutFrame();
-    const size = SIZES[spec.size];
-    const dims = size.h ? `${size.w} × ${size.h}` : `${size.w} × 自适应`;
-    $('info').textContent = `${e.data.pages} 张 · ${dims}`;
+    paintActions(e.data.pages);
   } else if (e.data?.type === 'size') {
     lastSize = { ...lastSize, width: e.data.width, height: e.data.height };
     layoutFrame();
@@ -177,6 +207,18 @@ addEventListener('message', (e) => {
     else if (action === 'export') exportPng(index);
   }
 });
+
+// 工具栏：张数和尺寸用人话说，像素尺寸放在悬停提示里；没内容时导出和复制不可用。
+function paintActions(pages) {
+  const size = SIZES[spec.size];
+  const empty = isEmpty();
+  $('info').textContent = empty ? '还没有内容' : `${pages} 张 · ${size.label} ${size.ratio}`;
+  $('info').title = empty ? '' : `每张 ${size.w} × ${size.h || '自适应'} 像素`;
+  $('copy').textContent = pages > 1 ? '复制第 1 张' : '复制';
+  $('copy').title = `复制图片，可以直接粘贴到微信${desktop ? `（${KEYS.copy}）` : ''}${pages > 1 ? '。鼠标移到预览里的卡片上，可以复制任意一张' : ''}`;
+  $('export-png-label').textContent = pages > 1 ? `PNG 图片 · ${pages} 张` : 'PNG 图片';
+  for (const id of ['copy', 'export-btn']) $(id).disabled = empty || busy;
+}
 
 // 在预览卡片的按钮上显示结果。
 function flashCard(index, action, text) {
@@ -269,9 +311,17 @@ function buildControls() {
   });
   $('avatar-clear').addEventListener('click', () => update({ profile: { ...spec.profile, avatar: '' } }));
 
-  $('export').addEventListener('click', () => exportPng());
-  $('export-pdf').addEventListener('click', exportPdf);
+  $('export').addEventListener('click', () => {
+    $('export-menu').hidePopover();
+    exportPng();
+  });
+  $('export-pdf').addEventListener('click', () => {
+    $('export-menu').hidePopover();
+    exportPdf();
+  });
   $('copy').addEventListener('click', () => copyPng());
+  $('export-key-png').textContent = desktop ? KEYS.png : '';
+  $('export-key-pdf').textContent = desktop ? KEYS.pdf : '';
 
   // 文本框只在初始化时写入，之后由用户输入驱动，避免光标跳动。
   $('title').value = spec.title;
@@ -364,17 +414,39 @@ function download(href, name) {
   a.click();
 }
 
+// 把底层报错翻成用户看得懂的话：哪一步失败了、怎么办。
+function humanError(err) {
+  const raw = String(err?.message || err).replace(/^Error invoking remote method '[^']+':\s*/, '').replace(/^(\w*Error):\s*/, '');
+  if (/ENOSPC/.test(raw)) return '磁盘空间不够，清理一下再导出';
+  if (/EACCES|EPERM|EROFS/.test(raw)) return '没有权限保存到这个位置，换个文件夹试试';
+  if (/clipboard|Clipboard|剪贴板/.test(raw)) return '没能写入剪贴板，再试一次';
+  if (/Failed to fetch|NetworkError|ECONNREFUSED/.test(raw)) return '连不上出图服务，确认它在运行';
+  return `出图失败：${raw}`;
+}
+
+let busy = false;
+let statusTimer;
 async function withStatus(label, fn) {
-  const buttons = [$('export'), $('export-pdf'), $('copy')];
-  buttons.forEach((b) => (b.disabled = true));
-  $('status').textContent = label;
+  busy = true;
+  paintActions(lastSize.pages);
+  clearTimeout(statusTimer);
+  const status = $('status');
+  status.classList.remove('is-error');
+  status.textContent = label;
+  let wait = 4000;
   try {
-    $('status').textContent = await fn();
+    status.textContent = await fn();
   } catch (err) {
-    $('status').textContent = err.message;
+    status.textContent = humanError(err);
+    status.classList.add('is-error');
+    wait = 8000;
   } finally {
-    buttons.forEach((b) => (b.disabled = false));
-    setTimeout(() => ($('status').textContent = ''), 4000);
+    busy = false;
+    paintActions(lastSize.pages);
+    statusTimer = setTimeout(() => {
+      status.textContent = '';
+      status.classList.remove('is-error');
+    }, wait);
   }
 }
 
@@ -469,9 +541,10 @@ if (desktop) {
 
 // 桌面端：菜单快捷键，以及全局快捷键把剪贴板里的文字放进来。
 if (desktop) {
-  desktop.onMenuExport(() => exportPng());
-  desktop.onMenuExportPdf(exportPdf);
-  desktop.onMenuCopy(() => copyPng());
+  const ifContent = (fn) => () => !isEmpty() && !busy && fn();
+  desktop.onMenuExport(ifContent(() => exportPng()));
+  desktop.onMenuExportPdf(ifContent(exportPdf));
+  desktop.onMenuCopy(ifContent(() => copyPng()));
   // 新开一条记录，不覆盖正在写的内容。
   desktop.onPaste((text) => {
     newDraft(text);
@@ -481,3 +554,4 @@ if (desktop) {
 
 buildControls();
 paintControls();
+paintActions(1);
