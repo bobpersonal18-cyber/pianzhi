@@ -22,6 +22,12 @@ const OUT = path.join(ROOT, 'core/fonts/vendor');
 const FONTS = ['noto-serif-sc', 'noto-sans-sc', 'inter'];
 const TSANGER = ['TsangerJinKai02-W04', 'TsangerJinKai02-W05'];
 
+// 中文里的引号、破折号、省略号要用中文字体的全角字形。模板的字体栈里拉丁字体排在前面（Charter、Inter），
+// 这几个字符会被拉丁字体抢走，显得又窄又贴字。所以给中文字体再起一个只覆盖这几个字符的别名，
+// 放在字体栈最前面（例如 'Noto Sans SC Punct'）。仓耳今楷的别名写在 cards.css 里。
+const PUNCT = new Set([0x2014, 0x2015, 0x2018, 0x2019, 0x201c, 0x201d, 0x2026]);
+const PUNCT_ALIAS = { 'noto-sans-sc': 'Noto Sans SC Punct' };
+
 const CHARSET = charset();
 
 await rm(OUT, { recursive: true, force: true });
@@ -45,10 +51,17 @@ for (const pkg of FONTS) {
     await writeFile(path.join(OUT, file), font);
     bytes += font.length;
     kept++;
-    css += face
+    const out = face
       .replace(/font-family:\s*'([^']+) Variable'/, "font-family: '$1'")
       .replace(/font-display:\s*swap/, 'font-display: block')
-      .replace(/src:\s*url\(\.\/files\/([^)]+\.woff2)\)[^;]*;/, `src: url(./vendor/${file}) format('woff2');`) + '\n\n';
+      .replace(/src:\s*url\(\.\/files\/([^)]+\.woff2)\)[^;]*;/, `src: url(./vendor/${file}) format('woff2');`);
+    css += out + '\n\n';
+    const punct = [...text].map((c) => c.codePointAt(0)).filter((c) => PUNCT.has(c));
+    if (PUNCT_ALIAS[pkg] && punct.length) {
+      css += out
+        .replace(/font-family:\s*'[^']+'/, `font-family: '${PUNCT_ALIAS[pkg]}'`)
+        .replace(/unicode-range:\s*[^;]+;/, `unicode-range: ${punct.map((c) => `U+${c.toString(16)}`).join(',')};`) + '\n\n';
+    }
   }
 }
 await writeFile(path.join(ROOT, 'core/fonts/fonts.css'), css);

@@ -38,10 +38,13 @@ function load() {
   try { saved = JSON.parse(localStorage.getItem(STORE_KEY)); } catch {}
   const base = structuredClone(DEFAULT_SPEC);
   if (!saved) return { ...base, ...SAMPLE };
+  const { source: oldSource, ...profile } = saved.profile || {};
   return {
     ...base,
     ...saved,
-    profile: { ...base.profile, ...saved.profile },
+    // 0.4 及以前来源在 profile 里，挪到 spec.source
+    source: saved.source ?? (saved.show?.source === false ? '' : oldSource || ''),
+    profile: { ...base.profile, ...profile },
     show: { ...base.show, ...saved.show },
   };
 }
@@ -56,13 +59,14 @@ function save() {
 function loadDrafts() {
   let list = [];
   try { list = JSON.parse(localStorage.getItem(DRAFTS_KEY)) || []; } catch {}
-  if (!Array.isArray(list) || !list.length) return [draft(spec.title, spec.body)];
-  spec = { ...spec, title: list[0].title, body: list[0].body };
+  if (!Array.isArray(list) || !list.length) return [draft(spec.title, spec.body, spec.source)];
+  if (list[0].source == null) list[0].source = spec.source;
+  spec = { ...spec, title: list[0].title, body: list[0].body, source: list[0].source || '' };
   return list;
 }
 
-function draft(title = '', body = '') {
-  return { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, title, body, at: Date.now() };
+function draft(title = '', body = '', source = '') {
+  return { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, title, body, source, at: Date.now() };
 }
 
 function saveDrafts() {
@@ -83,11 +87,12 @@ function switchTo(d) {
   saveDrafts();
   $('title').value = d.title;
   $('body').value = d.body;
-  update({ title: d.title, body: d.body });
+  $('source').value = d.source || '';
+  update({ title: d.title, body: d.body, source: d.source || '' });
 }
 
 function newDraft(body = '') {
-  switchTo(isBlank(drafts[0]) ? { ...drafts[0], body, at: Date.now() } : draft('', body));
+  switchTo(isBlank(drafts[0]) ? { ...drafts[0], body, source: '', at: Date.now() } : draft('', body));
 }
 
 function draftLabel(d) {
@@ -165,8 +170,17 @@ addEventListener('message', (e) => {
   } else if (e.data?.type === 'size') {
     lastSize = { ...lastSize, height: e.data.height };
     layoutFrame();
+  } else if (e.data?.type === 'card') {
+    const { action, index } = e.data;
+    if (action === 'copy') copyPng(index);
+    else if (action === 'export') exportPng(index);
   }
 });
+
+// 在预览卡片的按钮上显示结果。
+function flashCard(index, action, text) {
+  frame.contentWindow.postMessage({ type: 'flash', index, action, text }, '*');
+}
 
 function layoutFrame() {
   const avail = scroller.clientWidth - 2 * parseFloat(getComputedStyle(scroller).paddingLeft);
@@ -178,6 +192,7 @@ function layoutFrame() {
   frame.style.width = `${innerW}px`;
   frame.style.height = `${lastSize.height}px`;
   frame.style.transform = `scale(${scale})`;
+  frame.contentWindow.postMessage({ type: 'scale', scale }, '*');
   box.style.width = `${innerW * scale}px`;
   box.style.height = `${lastSize.height * scale}px`;
 }
@@ -219,6 +234,7 @@ function buildControls() {
 
   $('title').addEventListener('input', (e) => editText({ title: e.target.value }));
   $('body').addEventListener('input', (e) => editText({ body: e.target.value }));
+  $('source').addEventListener('input', (e) => editText({ source: e.target.value }));
   $('cover').addEventListener('change', (e) => update({ cover: e.target.checked }));
 
   $('recent').addEventListener('beforetoggle', (e) => e.newState === 'open' && paintRecent());
@@ -245,13 +261,14 @@ function buildControls() {
   });
   $('avatar-clear').addEventListener('click', () => update({ profile: { ...spec.profile, avatar: '' } }));
 
-  $('export').addEventListener('click', exportPng);
+  $('export').addEventListener('click', () => exportPng());
   $('export-pdf').addEventListener('click', exportPdf);
-  $('copy').addEventListener('click', copyPng);
+  $('copy').addEventListener('click', () => copyPng());
 
   // 文本框只在初始化时写入，之后由用户输入驱动，避免光标跳动。
   $('title').value = spec.title;
   $('body').value = spec.body;
+  $('source').value = spec.source || '';
   for (const input of document.querySelectorAll('[data-profile]')) input.value = spec.profile[input.dataset.profile] || '';
 }
 
@@ -354,15 +371,26 @@ function fileName() {
   return (spec.title || '片纸').replace(/[\\/:*?"<>|\s]+/g, '').slice(0, 16) || '片纸';
 }
 
-function exportPng() {
+// page 为空：导出全部；给了页码：只导出预览里点的那一张。
+function exportPng(page) {
+  const one = Number.isInteger(page);
+  if (one) flashCard(page, 'export', '…');
   withStatus('正在出图…', async () => {
     if (desktop) {
-      const n = await desktop.exportPng(spec, fileName());
-      return n ? `已导出 ${n} 张` : '';
+      const n = await desktop.exportPng(spec, fileName(), one ? page : undefined);
+      if (one) flashCard(page, 'export', n ? '已导出' : '导出');
+      return n ? (one ? `已导出第 ${page + 1} 张` : `已导出 ${n} 张`) : '';
     }
-    const images = await renderImages();
-    images.forEach((src, i) => download(src, images.length > 1 ? `${fileName()}-${i + 1}.png` : `${fileName()}.png`));
-    return `已导出 ${images.length} 张`;
+    let images = await renderImages();
+    const total = images.length;
+    const names = images.map((_, i) => (total > 1 ? `${fileName()}-${i + 1}.png` : `${fileName()}.png`));
+    if (one) {
+      download(images[page], names[page]);
+      flashCard(page, 'export', '已导出');
+      return `已导出第 ${page + 1} 张`;
+    }
+    images.forEach((src, i) => download(src, names[i]));
+    return `已导出 ${total} 张`;
   });
 }
 
@@ -374,26 +402,36 @@ function exportPdf() {
   });
 }
 
-function copyPng() {
+// 工具栏和菜单复制第 1 张；预览卡片上的「复制」复制那一张。
+function copyPng(card) {
+  const fromCard = Number.isInteger(card);
+  const page = fromCard ? card : 0;
+  if (fromCard) flashCard(page, 'copy', '…');
   withStatus('正在出图…', async () => {
     let total;
-    if (desktop) {
-      total = await desktop.copyPng(spec);
-    } else {
-      const images = await renderImages();
-      const blob = await (await fetch(images[0])).blob();
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-      total = images.length;
+    try {
+      if (desktop) {
+        total = await desktop.copyPng(spec, page);
+      } else {
+        const images = await renderImages();
+        const blob = await (await fetch(images[page] || images[0])).blob();
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        total = images.length;
+      }
+    } catch (err) {
+      if (fromCard) flashCard(page, 'copy', '复制');
+      throw err;
     }
-    return total > 1 ? `已复制第 1 张（共 ${total} 张）` : '已复制，可直接粘贴到微信';
+    if (fromCard) flashCard(page, 'copy', '已复制');
+    return total > 1 ? `已复制第 ${page + 1} 张（共 ${total} 张）` : '已复制，可直接粘贴到微信';
   });
 }
 
 // 桌面端：菜单快捷键，以及全局快捷键把剪贴板里的文字放进来。
 if (desktop) {
-  desktop.onMenuExport(exportPng);
+  desktop.onMenuExport(() => exportPng());
   desktop.onMenuExportPdf(exportPdf);
-  desktop.onMenuCopy(copyPng);
+  desktop.onMenuCopy(() => copyPng());
   // 新开一条记录，不覆盖正在写的内容。
   desktop.onPaste((text) => {
     newDraft(text);

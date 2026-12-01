@@ -23,6 +23,7 @@
     <section class="group">
       <input id="title" class="field title-field" placeholder="标题（可选）" autocomplete="off">
       <textarea id="body" class="field body-field" spellcheck="false" placeholder="把文字贴在这里。&#10;每行一段，**重点** 会用强调色标出。&#10;支持 ## 小标题、> 引用、- 列表、1. 编号、--- 分隔。&#10;单独一行 === 表示在这里换页。"></textarea>
+      <input id="source" class="field sm source-field" placeholder="来源（可选）：摘自哪里，或原文链接" autocomplete="off">
     </section>
 
     <section class="group">
@@ -75,11 +76,6 @@
           <label class="label" for="p-date">日期</label>
           <input id="p-date" class="field sm" data-profile="date" placeholder="留空即今天，或写 2026-12-01" autocomplete="off">
           <input type="checkbox" class="switch" data-show="date" aria-label="显示日期">
-        </div>
-        <div class="row">
-          <label class="label" for="p-source">来源</label>
-          <input id="p-source" class="field sm" data-profile="source" placeholder="摘自哪里，或一个链接" autocomplete="off">
-          <input type="checkbox" class="switch" data-show="source" aria-label="显示来源">
         </div>
         <div class="row">
           <label class="label" for="p-wm">水印</label>

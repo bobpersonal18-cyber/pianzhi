@@ -6,9 +6,9 @@ const on = (channel) => (fn) => ipcRenderer.on(channel, (_e, ...args) => fn(...a
 
 contextBridge.exposeInMainWorld('pianzhiDesktop', {
   platform: process.platform,
-  exportPng: (spec, name) => ipcRenderer.invoke('pianzhi:export', spec, name),
+  exportPng: (spec, name, page) => ipcRenderer.invoke('pianzhi:export', spec, name, page),
   exportPdf: (spec, name) => ipcRenderer.invoke('pianzhi:export-pdf', spec, name),
-  copyPng: (spec) => ipcRenderer.invoke('pianzhi:copy', spec),
+  copyPng: (spec, page) => ipcRenderer.invoke('pianzhi:copy', spec, page),
   onPaste: on('pianzhi:paste'),
   onMenuExport: on('pianzhi:menu-export'),
   onMenuExportPdf: on('pianzhi:menu-export-pdf'),

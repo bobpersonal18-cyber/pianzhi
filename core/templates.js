@@ -24,7 +24,7 @@ export const TEMPLATES = {
     head: ['source'],
     foot: ['who', 'date'],
     date: dotDate,
-    fonts: ['400 44px TsangerJinKai02', '500 44px TsangerJinKai02'],
+    fonts: ['400 44px TsangerJinKai02', '500 44px TsangerJinKai02', '400 44px "TsangerJinKai02 Punct"', '500 44px "TsangerJinKai02 Punct"'],
     palettes: {
       parchment: { name: '羊皮纸', bg: '#f5f4ed', accent: '#1B365D' },
       ink:       { name: '墨蓝', bg: '#1B365D', accent: '#b9c6d8' },
@@ -58,7 +58,7 @@ export const TEMPLATES = {
     head: ['who'],
     foot: ['date', 'source'],
     date: slashDate,
-    fonts: ['400 40px "Noto Sans SC"', '600 40px "Noto Sans SC"', '400 40px Inter', '600 40px Inter'],
+    fonts: ['400 40px "Noto Sans SC"', '600 40px "Noto Sans SC"', '400 40px "Noto Sans SC Punct"', '600 40px "Noto Sans SC Punct"', '400 40px Inter', '600 40px Inter'],
     palettes: {
       white: { name: '白',   bg: '#ffffff', accent: '#f5c518' },
       mist:  { name: '雾灰', bg: '#f3f3f0', accent: '#f5c518' },
@@ -88,8 +88,9 @@ export const DEFAULT_SPEC = {
   cover: false,
   title: '',
   body: '',
-  profile: { name: '', avatar: '', date: '', source: '', watermark: '' },
-  show: { name: true, avatar: true, date: true, source: true, watermark: false },
+  source: '', // 来源跟着每篇内容走（摘自哪里、原文链接），所以不放在 profile 里
+  profile: { name: '', avatar: '', date: '', watermark: '' },
+  show: { name: true, avatar: true, date: true, watermark: false },
 };
 
 function parseDate(s) {

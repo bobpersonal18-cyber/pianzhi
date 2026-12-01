@@ -7,6 +7,9 @@ import { parseText, splitSentences, splitChars } from './parse.js';
 
 const stage = document.getElementById('stage');
 const isExport = new URLSearchParams(location.search).has('export');
+// 预览时跟随外层编辑器的明暗：两边配色方案不一致，浏览器会给 iframe 垫一层白底，卡片之间露出白条。
+// 导出时固定为浅色，免得深色系统下 PDF 页面边缘透出深色底。卡片自己的颜色都写死了，不受影响。
+document.documentElement.style.colorScheme = isExport ? 'light' : 'light dark';
 let seq = 0;
 
 export async function renderCards(input) {
@@ -27,6 +30,7 @@ export async function renderCards(input) {
   if (id !== seq) return null;
 
   stage.replaceChildren();
+  measurePunct();
   const ctx = { spec, tpl, long: !size.h };
   const titleLen = [...plain(doc.title)].length;
   // 封面：只在固定尺寸、有标题时生效。封面不算页码，正文页不再重复标题。
@@ -49,7 +53,41 @@ export async function renderCards(input) {
 
   finish(pages, ctx);
   if (cover) finishCover(cover);
+  if (!isExport) addCardActions();
   return { pages: pages.length + (cover ? 1 : 0) };
+}
+
+// ---------- 预览里每张卡片上的「复制 / 导出」 ----------
+// 只在编辑器预览里出现，导出用的是另一次渲染（?export），不会带上。
+
+function addCardActions() {
+  [...stage.children].forEach((card, index) => {
+    const bar = el('div', 'pz-actions');
+    for (const [action, label] of [['copy', '复制'], ['export', '导出']]) {
+      const b = el('button', '', [{ t: label }]);
+      b.type = 'button';
+      b.dataset.action = action;
+      b.addEventListener('click', () => parent.postMessage({ type: 'card', action, index }, '*'));
+      bar.append(b);
+    }
+    card.append(bar);
+  });
+}
+
+// 外层操作完成后，在按钮上短暂显示结果（「已复制」之类）。
+function flash(index, action, text) {
+  const b = stage.children[index]?.querySelector(`.pz-actions [data-action="${action}"]`);
+  if (!b) return;
+  const label = b.dataset.label || (b.dataset.label = b.textContent);
+  b.textContent = text;
+  b.closest('.pz-actions').classList.add('is-on');
+  clearTimeout(b.timer);
+  if (text !== '…') {
+    b.timer = setTimeout(() => {
+      b.textContent = label;
+      b.closest('.pz-actions').classList.remove('is-on');
+    }, 1600);
+  }
 }
 
 // ---------- 分页 ----------
@@ -302,7 +340,7 @@ function slot(key, spec, tpl) {
   }
   if (key === 'date') return show.date ? el('span', 'date', [{ t: tpl.date(profile.date) }]) : null;
   if (key === 'source') {
-    const s = show.source && profile.source.trim();
+    const s = (spec.source || '').trim();
     if (!s) return null;
     // 来源是网址时做成链接：图片里看不出区别，导出的 PDF 里可以点。
     if (!/^https?:\/\/\S+$/i.test(s)) return el('span', 'source', [{ t: s }]);
@@ -337,7 +375,71 @@ function el(tag, cls, runs) {
       node.append(s);
     } else node.append(r.t);
   }
+  if (runs?.length) squeeze(node);
   return node;
+}
+
+// 标点挤压：两个全角标点挨在一起时，挤掉前一个的半个字宽。
+// 简体字形里，句读、冒号、闭引号的字在左半边，右半边是空的；开引号、开括号的字在右半边。
+// 所以「闭 + 闭 / 闭 + 开 / 开 + 开」都可以收掉前一个字右边的半格，不会压到字。
+// 段首的开引号、开括号左边也是空的，往左收半格，让字和正文左边对齐。
+// 浏览器的 text-spacing-trim 依赖字体特性，切片后的字体上不可靠，这里自己做（cards.css 里关掉了浏览器的）。
+// 只挤真正全角的标点：有的字体（比如今楷）引号本来就是窄的，再挤就会压到字，所以排版前先按当前模板的字体量一遍。
+const CLOSE = new Set('，。、：；）】》」』”’〕〉');
+const OPEN = new Set('（【《「『“‘〔〈');
+let wide = new Set();
+
+function measurePunct() {
+  const probe = el('section', 'card');
+  stage.append(probe);
+  const family = getComputedStyle(probe).fontFamily;
+  probe.remove();
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = `400 100px ${family}`;
+  wide = new Set([...CLOSE, ...OPEN].filter((c) => ctx.measureText(c).width >= 90));
+}
+
+function squeeze(root) {
+  const chars = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const t = walker.currentNode;
+    for (let i = 0; i < t.data.length; i++) chars.push([t, i]);
+  }
+  const marks = new Map();
+  const mark = (t, i, cls) => {
+    if (!marks.has(t)) marks.set(t, []);
+    marks.get(t).push([i, cls]);
+  };
+  const first = chars.length && chars[0][0].data[chars[0][1]];
+  if (OPEN.has(first) && wide.has(first)) mark(...chars[0], 'sq-start');
+  for (let k = 0; k < chars.length - 1; k++) {
+    const [t, i] = chars[k];
+    const c = t.data[i];
+    const n = chars[k + 1][0].data[chars[k + 1][1]];
+    // 闭 + 标点：收前一个右边的空半格，要求前一个是全角；开 + 开：后一个的左半格是空的，要求后一个是全角。
+    const closePair = CLOSE.has(c) && wide.has(c) && (CLOSE.has(n) || OPEN.has(n));
+    const openPair = OPEN.has(c) && OPEN.has(n) && wide.has(n);
+    if (closePair || openPair) mark(t, i, 'sq');
+  }
+  for (const [t, idx] of marks) {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const [i, cls] of idx) {
+      if (i < last) {
+        frag.lastChild.classList.add(cls); // 段首的开引号后面紧跟另一个开引号：两个都要
+        continue;
+      }
+      if (i > last) frag.append(t.data.slice(last, i));
+      const s = document.createElement('span');
+      s.className = cls;
+      s.textContent = t.data[i];
+      frag.append(s);
+      last = i + 1;
+    }
+    if (last < t.data.length) frag.append(t.data.slice(last));
+    t.replaceWith(frag);
+  }
 }
 
 // ---------- 字体与参数 ----------
@@ -346,7 +448,7 @@ async function loadFonts(tpl, doc, spec) {
   const text = [
     plain(doc.title),
     ...doc.blocks.map((b) => plain(b.runs || [])),
-    spec.profile.name, spec.profile.source, spec.profile.watermark, tpl.date(spec.profile.date),
+    spec.profile.name, spec.source, spec.profile.watermark, tpl.date(spec.profile.date),
     '0123456789 /·—',
   ].join('');
   await Promise.all(tpl.fonts.map((f) => document.fonts.load(f, text).catch(() => null)));
@@ -364,6 +466,8 @@ function normalize(input = {}) {
     profile: { ...DEFAULT_SPEC.profile, ...(input.profile || {}) },
     show: { ...DEFAULT_SPEC.show, ...(input.show || {}) },
   };
+  // 旧版本把来源放在 profile 里，show.source 可以关掉它。
+  if (input.source == null && input.profile?.source) spec.source = input.show?.source === false ? '' : input.profile.source;
   if (!TEMPLATES[spec.template]) spec.template = DEFAULT_SPEC.template;
   if (!TEMPLATES[spec.template].palettes[spec.palette]) spec.palette = Object.keys(TEMPLATES[spec.template].palettes)[0];
   if (!SIZES[spec.size]) spec.size = DEFAULT_SPEC.size;
@@ -379,6 +483,9 @@ window.pianzhi = { ready, render: renderCards };
 ready.then(() => {
   if (isExport || parent === window) return;
   addEventListener('message', async (e) => {
+    // 外层把预览缩小显示，按钮要反向放大，屏幕上看起来才是正常大小。
+    if (e.data?.type === 'scale') return document.documentElement.style.setProperty('--ui', 1 / e.data.scale);
+    if (e.data?.type === 'flash') return flash(e.data.index, e.data.action, e.data.text);
     if (e.data?.type !== 'render') return;
     const res = await renderCards(e.data.spec);
     if (!res) return;

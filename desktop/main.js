@@ -36,9 +36,9 @@ app.whenReady().then(async () => {
   protocol.handle('app', serve);
   if (SELFTEST) return selftest();
 
-  ipcMain.handle('pianzhi:export', (_e, spec, name) => exportPng(spec, name));
+  ipcMain.handle('pianzhi:export', (_e, spec, name, page) => exportPng(spec, name, page));
   ipcMain.handle('pianzhi:export-pdf', (_e, spec, name) => exportPdf(spec, name));
-  ipcMain.handle('pianzhi:copy', (_e, spec) => copyPng(spec));
+  ipcMain.handle('pianzhi:copy', (_e, spec, page) => copyPng(spec, page));
 
   Menu.setApplicationMenu(buildMenu());
   if (!app.isPackaged && IS_MAC) app.dock.setIcon(path.join(ROOT, 'build', 'icon.png'));
@@ -208,8 +208,13 @@ async function saveAs(defaultName, filter) {
   return filePath;
 }
 
-async function exportPng(spec, name) {
-  const images = await renderPng(spec);
+// page 为空时导出全部；给了页码就只导出那一张。
+async function exportPng(spec, name, page) {
+  let images = await renderPng(spec);
+  if (page != null && images[page]) {
+    if (images.length > 1) name = `${name}-${page + 1}`;
+    images = [images[page]];
+  }
   const filePath = await saveAs(`${name}.png`, { name: 'PNG 图片', extensions: ['png'] });
   if (!filePath) return null;
   const base = filePath.replace(/\.png$/i, '');
@@ -226,9 +231,9 @@ async function exportPdf(spec, name) {
   return true;
 }
 
-async function copyPng(spec) {
+async function copyPng(spec, page = 0) {
   const images = await renderPng(spec);
-  const blob = new Blob([images[0]], { type: 'image/png' });
+  const blob = new Blob([images[page] || images[0]], { type: 'image/png' });
   await clipboard.write([new ClipboardItem({ 'image/png': blob })]);
   return images.length;
 }
