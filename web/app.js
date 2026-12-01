@@ -1,0 +1,405 @@
+import { TEMPLATES, SIZES, FONT_SCALES, DEFAULT_SPEC } from '/core/templates.js';
+
+const STORE_KEY = 'pianzhi.spec.v1';
+const DRAFTS_KEY = 'pianzhi.drafts.v1';
+const MAX_DRAFTS = 20;
+const CARD_W = 1242;
+const PREVIEW_CARD_W = 420; // 预览里一张卡显示的宽度
+const GAP = 72; // 和 cards.css 里 #stage 的 gap 一致
+
+const SAMPLE = {
+  title: '把字排好，是一种体贴',
+  body: [
+    '写东西的人常常只关心写了什么，很少关心别人怎么读。',
+    '可读的人拿到的只是一块屏幕。字挤在一起，行太长，标点落在行首，读到一半就累了。',
+    '**好的排版不是装饰，而是替读者省力。** 行距松一点，边距宽一点，一张图只讲一件事。',
+    '所以我想做一个小工具：把日常写下的几百字，排成一张能直接发出去的卡片。',
+  ].join('\n'),
+};
+
+const desktop = window.pianzhiDesktop; // 桌面端由 preload 注入，网页版没有
+if (desktop) document.documentElement.classList.add('desktop', desktop.platform === 'darwin' ? 'mac' : 'win');
+
+const $ = (id) => document.getElementById(id);
+const frame = $('frame');
+const box = $('frame-box');
+const scroller = $('scroller');
+
+let spec = load();
+let drafts = loadDrafts();
+let frameReady = false;
+let lastSize = { width: CARD_W, height: 1660, pages: 1 };
+let renderId = 0;
+
+// ---------- 状态 ----------
+
+function load() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(STORE_KEY)); } catch {}
+  const base = structuredClone(DEFAULT_SPEC);
+  if (!saved) return { ...base, ...SAMPLE };
+  return {
+    ...base,
+    ...saved,
+    profile: { ...base.profile, ...saved.profile },
+    show: { ...base.show, ...saved.show },
+  };
+}
+
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(spec)); } catch {}
+}
+
+// ---------- 最近记录 ----------
+// 只存文字，模板和配色是全局设置。drafts[0] 永远是正在编辑的这一条，打字时实时更新。
+
+function loadDrafts() {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(DRAFTS_KEY)) || []; } catch {}
+  if (!Array.isArray(list) || !list.length) return [draft(spec.title, spec.body)];
+  spec = { ...spec, title: list[0].title, body: list[0].body };
+  return list;
+}
+
+function draft(title = '', body = '') {
+  return { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, title, body, at: Date.now() };
+}
+
+function saveDrafts() {
+  try { localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts)); } catch {}
+}
+
+const isBlank = (d) => !d.title.trim() && !d.body.trim();
+
+function editText(patch) {
+  drafts[0] = { ...drafts[0], ...patch, at: Date.now() };
+  saveDrafts();
+  update(patch);
+}
+
+// 切到另一条（或新的一条）。空白的旧条目顺手丢掉，不占位置。
+function switchTo(d) {
+  drafts = [d, ...drafts.filter((x) => x.id !== d.id && !isBlank(x))].slice(0, MAX_DRAFTS);
+  saveDrafts();
+  $('title').value = d.title;
+  $('body').value = d.body;
+  update({ title: d.title, body: d.body });
+}
+
+function newDraft(body = '') {
+  switchTo(isBlank(drafts[0]) ? { ...drafts[0], body, at: Date.now() } : draft('', body));
+}
+
+function draftLabel(d) {
+  if (d.title.trim()) return d.title.trim();
+  const line = d.body.split('\n').map((l) => l.replace(/^(#{1,3}|>|[-*•·]|\d{1,2}[.、)）]|={3,})\s*/, '').replace(/\*\*/g, '').trim()).find(Boolean);
+  return line || '空白';
+}
+
+function timeLabel(at) {
+  const d = new Date(at);
+  const now = new Date();
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 864e5);
+  if (diff === 0) return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (diff === 1) return '昨天';
+  return d.getFullYear() === now.getFullYear() ? `${d.getMonth() + 1}月${d.getDate()}日` : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+function paintRecent() {
+  $('recent-list').replaceChildren(
+    ...drafts.map((d, i) => {
+      const li = document.createElement('li');
+      const b = button('', () => {
+        $('recent').hidePopover();
+        if (i) switchTo(d);
+      });
+      if (!i) b.setAttribute('aria-current', 'true');
+      const t = document.createElement('span');
+      t.className = 't';
+      t.textContent = draftLabel(d);
+      const at = document.createElement('span');
+      at.className = 'at';
+      at.textContent = timeLabel(d.at);
+      b.append(t, at);
+      li.append(b);
+      return li;
+    }),
+  );
+}
+
+// ---------- 设置 ----------
+
+function update(patch) {
+  spec = { ...spec, ...patch };
+  save();
+  paintControls();
+  schedule();
+}
+
+// ---------- 预览 ----------
+
+let timer;
+function schedule() {
+  clearTimeout(timer);
+  timer = setTimeout(render, 180);
+}
+
+function render() {
+  if (!frameReady) return;
+  frame.contentWindow.postMessage({ type: 'render', id: ++renderId, spec }, '*');
+}
+
+addEventListener('message', (e) => {
+  if (e.source !== frame.contentWindow) return;
+  if (e.data?.type === 'ready') {
+    frameReady = true;
+    layoutFrame();
+    render();
+  } else if (e.data?.type === 'rendered') {
+    lastSize = e.data;
+    layoutFrame();
+    const size = SIZES[spec.size];
+    const dims = size.h ? `${size.w} × ${size.h}` : `${size.w} × 自适应`;
+    $('info').textContent = `${e.data.pages} 张 · ${dims}`;
+  } else if (e.data?.type === 'size') {
+    lastSize = { ...lastSize, height: e.data.height };
+    layoutFrame();
+  }
+});
+
+function layoutFrame() {
+  const avail = scroller.clientWidth - 2 * parseFloat(getComputedStyle(scroller).paddingLeft);
+  const scale = Math.min(PREVIEW_CARD_W, avail) / CARD_W;
+  const perRow = Math.max(1, Math.floor((avail / scale + GAP) / (CARD_W + GAP)));
+  const cols = Math.min(perRow, lastSize.pages || 1);
+  const innerW = cols * CARD_W + (cols - 1) * GAP;
+
+  frame.style.width = `${innerW}px`;
+  frame.style.height = `${lastSize.height}px`;
+  frame.style.transform = `scale(${scale})`;
+  box.style.width = `${innerW * scale}px`;
+  box.style.height = `${lastSize.height * scale}px`;
+}
+
+new ResizeObserver(() => frameReady && layoutFrame()).observe(scroller);
+
+// ---------- 控件 ----------
+
+function buildControls() {
+  $('templates').replaceChildren(
+    ...Object.entries(TEMPLATES).map(([key, t]) => {
+      const b = button('tpl', () => {
+        const palettes = Object.keys(TEMPLATES[key].palettes);
+        update({ template: key, palette: palettes[0] });
+      });
+      b.dataset.key = key;
+      b.innerHTML = `<span class="glyph">${t.name}</span><span class="desc">${t.desc}</span>`;
+      return b;
+    }),
+  );
+
+  $('sizes').replaceChildren(
+    ...Object.entries(SIZES).map(([key, s]) => {
+      const b = button('', () => update({ size: key }));
+      b.dataset.key = key;
+      b.innerHTML = `${s.label}<small>${s.ratio}</small>`;
+      return b;
+    }),
+  );
+
+  $('font-sizes').replaceChildren(
+    ...Object.entries(FONT_SCALES).map(([key, f]) => {
+      const b = button('', () => update({ fontSize: key }));
+      b.dataset.key = key;
+      b.textContent = f.label;
+      return b;
+    }),
+  );
+
+  $('title').addEventListener('input', (e) => editText({ title: e.target.value }));
+  $('body').addEventListener('input', (e) => editText({ body: e.target.value }));
+  $('cover').addEventListener('change', (e) => update({ cover: e.target.checked }));
+
+  $('recent').addEventListener('beforetoggle', (e) => e.newState === 'open' && paintRecent());
+  $('new-draft').addEventListener('click', () => {
+    $('recent').hidePopover();
+    newDraft();
+    $('body').focus();
+  });
+
+  for (const input of document.querySelectorAll('[data-profile]')) {
+    input.addEventListener('input', () => update({ profile: { ...spec.profile, [input.dataset.profile]: input.value } }));
+  }
+  for (const sw of document.querySelectorAll('[data-show]')) {
+    sw.addEventListener('change', () => update({ show: { ...spec.show, [sw.dataset.show]: sw.checked } }));
+  }
+
+  $('avatar-btn').addEventListener('click', () => $('avatar-file').click());
+  $('avatar-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const avatar = await squareThumb(file, 240);
+    update({ profile: { ...spec.profile, avatar }, show: { ...spec.show, avatar: true } });
+  });
+  $('avatar-clear').addEventListener('click', () => update({ profile: { ...spec.profile, avatar: '' } }));
+
+  $('export').addEventListener('click', exportPng);
+  $('export-pdf').addEventListener('click', exportPdf);
+  $('copy').addEventListener('click', copyPng);
+
+  // 文本框只在初始化时写入，之后由用户输入驱动，避免光标跳动。
+  $('title').value = spec.title;
+  $('body').value = spec.body;
+  for (const input of document.querySelectorAll('[data-profile]')) input.value = spec.profile[input.dataset.profile] || '';
+}
+
+function paintControls() {
+  const tpl = TEMPLATES[spec.template];
+  pressed('#templates .tpl', (b) => b.dataset.key === spec.template);
+  pressed('#sizes button', (b) => b.dataset.key === spec.size);
+  pressed('#font-sizes button', (b) => b.dataset.key === spec.fontSize);
+
+  const swatches = $('palettes');
+  if (swatches.dataset.tpl !== spec.template) {
+    swatches.dataset.tpl = spec.template;
+    swatches.replaceChildren(
+      ...Object.entries(tpl.palettes).map(([key, p]) => {
+        const b = button('swatch', () => update({ palette: key }));
+        b.dataset.key = key;
+        b.title = p.name;
+        b.setAttribute('aria-label', p.name);
+        b.style.background = p.bg;
+        b.style.setProperty('--dot', p.accent);
+        return b;
+      }),
+    );
+  }
+  pressed('#palettes .swatch', (b) => b.dataset.key === spec.palette);
+  $('palette-name').textContent = tpl.palettes[spec.palette]?.name || '';
+
+  for (const sw of document.querySelectorAll('[data-show]')) sw.checked = !!spec.show[sw.dataset.show];
+  $('cover').checked = !!spec.cover;
+  const hasTitle = !!(spec.title.trim() || /^#\s+\S/.test(spec.body.trimStart()));
+  $('cover-hint').textContent = !spec.cover ? '在最前面加一张标题页'
+    : spec.size === 'long' ? '长图没有封面'
+    : !hasTitle ? '需要先写标题' : '标题页，不计页码';
+  const btn = $('avatar-btn');
+  btn.classList.toggle('has-img', !!spec.profile.avatar);
+  $('avatar-img').src = spec.profile.avatar || '';
+  $('avatar-clear').hidden = !spec.profile.avatar;
+}
+
+function button(cls, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  if (cls) b.className = cls;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function pressed(selector, test) {
+  for (const b of document.querySelectorAll(selector)) b.setAttribute('aria-pressed', String(test(b)));
+}
+
+async function squareThumb(file, size) {
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  canvas.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, size, size);
+  return canvas.toDataURL('image/jpeg', 0.9);
+}
+
+// ---------- 导出 ----------
+
+async function requestRender(format) {
+  const res = await fetch('/api/render', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...spec, format }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || '导出失败');
+  return data;
+}
+
+async function renderImages() {
+  return (await requestRender('png')).images;
+}
+
+function download(href, name) {
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = name;
+  a.click();
+}
+
+async function withStatus(label, fn) {
+  const buttons = [$('export'), $('export-pdf'), $('copy')];
+  buttons.forEach((b) => (b.disabled = true));
+  $('status').textContent = label;
+  try {
+    $('status').textContent = await fn();
+  } catch (err) {
+    $('status').textContent = err.message;
+  } finally {
+    buttons.forEach((b) => (b.disabled = false));
+    setTimeout(() => ($('status').textContent = ''), 4000);
+  }
+}
+
+function fileName() {
+  return (spec.title || '片纸').replace(/[\\/:*?"<>|\s]+/g, '').slice(0, 16) || '片纸';
+}
+
+function exportPng() {
+  withStatus('正在出图…', async () => {
+    if (desktop) {
+      const n = await desktop.exportPng(spec, fileName());
+      return n ? `已导出 ${n} 张` : '';
+    }
+    const images = await renderImages();
+    images.forEach((src, i) => download(src, images.length > 1 ? `${fileName()}-${i + 1}.png` : `${fileName()}.png`));
+    return `已导出 ${images.length} 张`;
+  });
+}
+
+function exportPdf() {
+  withStatus('正在生成 PDF…', async () => {
+    if (desktop) return (await desktop.exportPdf(spec, fileName())) ? '已导出 PDF' : '';
+    download((await requestRender('pdf')).pdf, `${fileName()}.pdf`);
+    return '已导出 PDF';
+  });
+}
+
+function copyPng() {
+  withStatus('正在出图…', async () => {
+    let total;
+    if (desktop) {
+      total = await desktop.copyPng(spec);
+    } else {
+      const images = await renderImages();
+      const blob = await (await fetch(images[0])).blob();
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      total = images.length;
+    }
+    return total > 1 ? `已复制第 1 张（共 ${total} 张）` : '已复制，可直接粘贴到微信';
+  });
+}
+
+// 桌面端：菜单快捷键，以及全局快捷键把剪贴板里的文字放进来。
+if (desktop) {
+  desktop.onMenuExport(exportPng);
+  desktop.onMenuExportPdf(exportPdf);
+  desktop.onMenuCopy(copyPng);
+  // 新开一条记录，不覆盖正在写的内容。
+  desktop.onPaste((text) => {
+    newDraft(text);
+    $('body').focus();
+  });
+}
+
+buildControls();
+paintControls();

@@ -1,0 +1,6 @@
+node_modules/
+core/fonts/vendor/
+core/fonts/fonts.css
+out/
+.DS_Store
+dist/

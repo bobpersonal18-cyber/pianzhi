@@ -1,0 +1,294 @@
+/* 片纸卡片样式。一张 .card 就是一张导出的图，宽度固定 1242px。
+   排版规则来自 Kami 的 social-cards：一种底色一个强调色，正文不缩字，放不下就拆页。 */
+
+@font-face {
+  font-family: "TsangerJinKai02";
+  src: url("./fonts/TsangerJinKai02-W04.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+}
+@font-face {
+  font-family: "TsangerJinKai02";
+  src: url("./fonts/TsangerJinKai02-W05.woff2") format("woff2");
+  font-weight: 500;
+  font-display: block;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: transparent; }
+body {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+#stage { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 72px; }
+body.export #stage { display: block; }
+body.export #stage > .card + .card { margin-top: 0; }
+
+/* PDF：每张卡片一页，背景色照印。页面尺寸和缩放由导出端按卡片大小给出（templates.js 的 pdfPage）。 */
+@media print {
+  @page { margin: 0; }
+  .card { break-after: page; break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .card:last-child { break-after: auto; }
+}
+
+/* ---------- 骨架 ---------- */
+
+.card {
+  --fs: calc(var(--base-fs) * var(--fs-scale, 1));
+  width: var(--w);
+  height: var(--h);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: var(--pad-t) var(--pad-x) var(--pad-b);
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: var(--fs);
+  line-height: var(--lh);
+  font-weight: var(--body-wt, 400);
+  font-kerning: normal;
+  font-variant-numeric: lining-nums;
+  line-break: strict;
+  overflow-wrap: break-word;
+  text-autospace: normal;
+  text-spacing-trim: normal;
+}
+.card.is-long { height: auto; min-height: var(--min-h); }
+.s-square .card { --pad-t: var(--pad-t-sq); }
+
+.card-head { flex: none; display: flex; align-items: center; gap: 24px; }
+.card-body { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.card.is-long .card-body { overflow: visible; flex: 1 0 auto; }
+.card-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+
+.who { display: flex; align-items: center; gap: 18px; min-width: 0; }
+.avatar { flex: none; border-radius: 50%; object-fit: cover; display: block; }
+.name, .source, .date { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+a.source { color: inherit; text-decoration: none; }
+.pager { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.watermark {
+  position: absolute;
+  right: var(--pad-x);
+  bottom: 36px;
+  font-size: 22px;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  opacity: 0.6;
+}
+
+/* ---------- 正文块 ---------- */
+
+.card-body > * + * { margin-top: var(--gap); }
+.title {
+  font-size: calc(var(--fs) * var(--title-scale));
+  line-height: var(--title-lh);
+  font-weight: var(--title-wt);
+  letter-spacing: var(--title-ls);
+  text-wrap: balance;
+  margin-bottom: calc(var(--fs) * var(--title-after));
+}
+.title.is-long { font-size: calc(var(--fs) * var(--title-scale) * 0.82); }
+.card-body > .title + * { margin-top: 0; }
+
+.p, .li .tx, .q { text-wrap: pretty; }
+.h {
+  font-size: calc(var(--fs) * 1.2);
+  line-height: 1.4;
+  font-weight: var(--title-wt);
+  margin-top: calc(var(--gap) * 1.8);
+}
+.card-body > .h:first-child { margin-top: 0; }
+
+.li { display: flex; gap: 0.5em; }
+.card-body > .li + .li { margin-top: calc(var(--gap) * 0.5); }
+.li .mk { flex: none; min-width: 1.1em; color: var(--accent); font-variant-numeric: tabular-nums; }
+.li .mk.dot::before { content: var(--ul-mark, "·"); }
+.li .tx { flex: 1; min-width: 0; }
+
+.q {
+  padding-left: 0.9em;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+.hr { height: calc(var(--fs) * var(--lh)); display: flex; align-items: center; justify-content: center; color: var(--muted); letter-spacing: 0.6em; }
+.hr::before { content: "· · ·"; }
+
+strong { font-weight: var(--strong-wt); color: var(--accent); }
+
+/* ---------- 封面：一张只有标题的页，放在最前面 ---------- */
+
+.card.is-cover .card-body { display: flex; flex-direction: column; justify-content: center; padding-bottom: 7%; }
+.cover { display: flex; flex-direction: column; align-items: flex-start; }
+.cover-rule { display: block; width: 72px; height: 5px; background: var(--accent); margin-bottom: 64px; }
+.cover-title {
+  --cover-fs: calc(var(--fs) * 2.3);
+  font-size: var(--cover-fs);
+  line-height: 1.3;
+  font-weight: var(--title-wt);
+  letter-spacing: var(--title-ls);
+  text-wrap: balance;
+}
+.cover-title.is-short { --cover-fs: calc(var(--fs) * 2.75); }
+.cover-title.is-long { --cover-fs: calc(var(--fs) * 1.9); line-height: 1.36; }
+.cover-title strong { font-weight: inherit; }
+
+/* =====================================================================
+   纸 · Kami 羊皮纸，今楷。几何照搬 Kami social-cards。
+   ===================================================================== */
+
+.t-paper .card {
+  --font: Charter, Georgia, "TsangerJinKai02", "Songti SC", serif;
+  --base-fs: 44px;
+  --lh: 1.75;
+  --gap: 0.72em;
+  --pad-t: 120px;
+  --pad-t-sq: 96px;
+  --pad-x: 96px;
+  --pad-b: 84px;
+  --title-scale: 1.82;
+  --title-lh: 1.3;
+  --title-wt: 500;
+  --title-ls: 2px;
+  --title-after: 1.1;
+  --strong-wt: 500;
+  --ul-mark: "—";
+  --bg: #f5f4ed; --fg: #141413; --accent: #1B365D; --muted: #6b6a64; --line: #d1d0ca;
+}
+.t-paper .card-head { font-size: 30px; line-height: 1.4; letter-spacing: 1.2px; color: var(--muted); margin-bottom: 64px; }
+.t-paper .card-foot {
+  margin-top: 40px;
+  padding-top: 30px;
+  border-top: 1px solid var(--line);
+  font-size: 28px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.t-paper .avatar { width: 48px; height: 48px; }
+.t-paper .foot-right { display: flex; gap: 28px; }
+.t-paper .li .mk:not(.dot) { font-family: Charter, Georgia, serif; font-weight: 700; }
+
+.t-paper .cover-title { letter-spacing: 0.04em; }
+
+.t-paper.p-ink      .card { --bg: #1B365D; --fg: #f3f1e8; --accent: #b9c6d8; --muted: #8e9db3; --line: #3e5473; }
+.t-paper.p-olive    .card { --bg: #2b3326; --fg: #ece8da; --accent: #bdb38c; --muted: #9a9883; --line: #4a5043; }
+.t-paper.p-espresso .card { --bg: #3a2a20; --fg: #f2e9dc; --accent: #d9b48a; --muted: #a8957f; --line: #57493e; }
+.t-paper.p-pine     .card { --bg: #1c3a29; --fg: #eef0e6; --accent: #b5cfa4; --muted: #8fa593; --line: #3e5747; }
+.t-paper.p-teal     .card { --bg: #134857; --fg: #eef2ef; --accent: #a8d0cf; --muted: #8fb0b4; --line: #36636f; }
+.t-paper.p-crimson  .card { --bg: #5a1f17; --fg: #f4ebe2; --accent: #e6bca6; --muted: #bd968a; --line: #734037; }
+.t-paper.p-char     .card { --bg: #1e1d1b; --fg: #f2f0ea; --accent: #d4c4a0; --muted: #a8a49a; --line: #403f3c; }
+/* 深色底上浅色字栅格化后会变细，Kami 的做法是整体用 W05。 */
+.t-paper:not(.p-parchment) .card { --body-wt: 500; }
+
+/* =====================================================================
+   宋 · 书页。宋体、宽边距、汉字日期，一点朱色。
+   ===================================================================== */
+
+.t-song .card {
+  --font: "Noto Serif SC", "Songti SC", serif;
+  --base-fs: 42px;
+  --lh: 1.9;
+  --gap: 0.8em;
+  --pad-t: 150px;
+  --pad-t-sq: 112px;
+  --pad-x: 120px;
+  --pad-b: 108px;
+  --title-scale: 1.62;
+  --title-lh: 1.45;
+  --title-wt: 600;
+  --title-ls: 0.04em;
+  --title-after: 1.25;
+  --strong-wt: 600;
+  --ul-mark: "○";
+  --bg: #f8f6f1; --fg: #23211d; --accent: #a33a2b; --muted: #8d877b; --line: #e3ded3;
+  letter-spacing: 0.02em;
+}
+.t-song .card-head {
+  font-size: 26px;
+  line-height: 1.4;
+  letter-spacing: 0.3em;
+  color: var(--muted);
+  margin-bottom: 76px;
+}
+.t-song .card-head::before {
+  content: "";
+  flex: none;
+  width: 36px;
+  height: 3px;
+  background: var(--accent);
+}
+.t-song .card-foot {
+  margin-top: 48px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  font-size: 26px;
+  line-height: 1.4;
+  letter-spacing: 0.18em;
+  color: var(--muted);
+}
+.t-song .name::before { content: "— "; letter-spacing: 0; }
+.t-song .avatar { width: 40px; height: 40px; }
+.t-song .pager { position: absolute; top: calc(var(--pad-t) + 2px); right: var(--pad-x); font-size: 24px; letter-spacing: 0.1em; color: var(--muted); }
+.t-song .li .mk.dot { font-size: 0.6em; padding-top: 0.25em; }
+.t-song .q { border-left: 0; padding-left: 1.6em; position: relative; }
+.t-song .q::before { content: ""; position: absolute; left: 0.3em; top: 0.55em; bottom: 0.55em; width: 1px; background: var(--accent); opacity: 0.6; }
+
+/* 宋的封面居中，像书的扉页 */
+.t-song .is-cover .card-body { padding-bottom: 4%; }
+.t-song .cover { align-items: center; text-align: center; }
+.t-song .cover-rule { width: 40px; height: 3px; margin-bottom: 72px; }
+.t-song .cover-title { letter-spacing: 0.12em; line-height: 1.5; }
+
+.t-song.p-mi      .card { --bg: #efe9dc; --fg: #2a2620; --accent: #8c3b2a; --muted: #857c6b; --line: #dcd3c0; }
+.t-song.p-celadon .card { --bg: #e3e9e3; --fg: #1f2a26; --accent: #2f6455; --muted: #6b7a73; --line: #cdd6cf; }
+.t-song.p-mo      .card { --bg: #161514; --fg: #e9e4d9; --accent: #c8a46b; --muted: #8e887d; --line: #2f2d2a; }
+
+/* =====================================================================
+   简 · 留白黑体。像一条安静的动态：头像和名字在上，正文大留白。
+   ===================================================================== */
+
+.t-plain .card {
+  --font: Inter, "Noto Sans SC", "PingFang SC", sans-serif;
+  --base-fs: 40px;
+  --lh: 1.8;
+  --gap: 0.85em;
+  --pad-t: 112px;
+  --pad-t-sq: 92px;
+  --pad-x: 104px;
+  --pad-b: 96px;
+  --title-scale: 1.7;
+  --title-lh: 1.32;
+  --title-wt: 600;
+  --title-ls: -0.005em;
+  --title-after: 1;
+  --strong-wt: 500;
+  --ul-mark: "•";
+  --bg: #ffffff; --fg: #111111; --accent: rgba(245, 197, 24, 0.42); --muted: #8a8a8e; --line: #e8e8e8;
+  font-feature-settings: "cv11", "ss01";
+}
+.t-plain .card-head { margin-bottom: 72px; }
+.t-plain .avatar { width: 76px; height: 76px; }
+.t-plain .name { font-size: 32px; font-weight: 600; line-height: 1.3; }
+.t-plain .card-foot { margin-top: 48px; font-size: 26px; line-height: 1.4; color: var(--muted); }
+.t-plain .foot-right { display: flex; gap: 28px; }
+.t-plain strong {
+  color: inherit;
+  background: linear-gradient(transparent 58%, var(--accent) 58%, var(--accent) 92%, transparent 92%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.t-plain .li .mk { color: var(--muted); }
+.t-plain .q { border-left-width: 4px; }
+
+/* 简的强调色是半透明的荧光笔，不适合做色条；封面只靠字号和留白。 */
+.t-plain .cover-rule { display: none; }
+.t-plain .cover-title { letter-spacing: -0.01em; }
+
+.t-plain.p-mist  .card { --bg: #f3f3f0; --fg: #151515; --muted: #85857f; --line: #e0e0db; }
+.t-plain.p-sky   .card { --bg: #edf1f5; --fg: #15202b; --accent: rgba(111, 151, 201, 0.32); --muted: #76838f; --line: #d6dee6; }
+.t-plain.p-night .card { --bg: #0f0f10; --fg: #f1f1f1; --accent: rgba(255, 204, 77, 0.34); --muted: #7c7c82; --line: #2a2a2d; }

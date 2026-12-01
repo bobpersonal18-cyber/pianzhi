@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- 应用图标的源文件。改完运行 npm run icon，重新生成 build/icon.png（macOS）和 build/icon-win.png（Windows）。
+     macOS 按系统图标网格：1024 画布，824 圆角方块居中，四周留给阴影。
+     Windows 图标不留这圈边，方块放大到几乎铺满（?win）。 -->
+<style>
+@font-face { font-family: Tsanger; src: url("../core/fonts/TsangerJinKai02-W05.woff2"); }
+html, body { margin: 0; width: 1024px; height: 1024px; background: transparent; }
+.tile {
+  position: absolute; left: 100px; top: 100px; width: 824px; height: 824px;
+  border-radius: 185px;
+  background: linear-gradient(180deg, #f8f7f1, #efede4);
+  box-shadow: 0 0 0 1px rgba(20, 20, 19, 0.08) inset, 0 12px 28px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+.glyph {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font: 500 470px/1 Tsanger, serif;
+  color: #1B365D;
+  padding-bottom: 36px;
+}
+.win .tile { transform: scale(1.19); box-shadow: 0 0 0 1px rgba(20, 20, 19, 0.1) inset; }
+.rule { position: absolute; left: 50%; bottom: 168px; width: 96px; height: 6px; margin-left: -48px; border-radius: 3px; background: #1B365D; opacity: 0.85; }
+</style>
+<script>if (location.search.includes('win')) document.documentElement.className = 'win';</script>
+<div class="tile"><div class="glyph">片</div><div class="rule"></div></div>
