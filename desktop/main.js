@@ -270,6 +270,7 @@ async function selftest() {
 // ---------- 更新 ----------
 
 function onUpdateState(state) {
+  console.log(`[update] ${state.status}${state.version ? ` ${state.version}` : ''}${state.progress != null && state.status === 'downloading' ? ` ${state.progress}%` : ''}${state.message ? ` ${state.message}` : ''}`);
   win?.webContents.send('pianzhi:update', state);
   if (!state.manual) return;
   // 从菜单手动检查时，「已是最新」和出错也要给个明确的答复。

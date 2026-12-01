@@ -8,7 +8,7 @@ import { app, net, shell } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { access, constants, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, constants, mkdir, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { load as parseYaml } from 'js-yaml';
@@ -42,6 +42,7 @@ export function createUpdater(onState) {
     try {
       await impl.check();
     } catch (err) {
+      console.error('[update]', err);
       set({ status: 'error', manual, message: friendly(err) });
     } finally {
       busy = false;
@@ -60,6 +61,7 @@ export function createUpdater(onState) {
 function friendly(err) {
   const msg = String(err?.message || err);
   if (/ERR_INTERNET_DISCONNECTED|ENOTFOUND|ERR_NAME_NOT_RESOLVED|ETIMEDOUT|ERR_CONNECTION/i.test(msg)) return '连不上 GitHub，稍后再试';
+  if (/status.*range of 200 to 599|ERR_PROXY|ERR_TUNNEL/i.test(msg)) return '网络不稳定（可能是代理），稍后再试';
   return msg.length > 120 ? `${msg.slice(0, 120)}…` : msg;
 }
 
@@ -108,7 +110,8 @@ function macUpdater(set) {
     if (!file) throw new Error('这个版本没有 macOS 更新包');
 
     const dir = path.join(app.getPath('temp'), 'pianzhi-update', info.version);
-    await rm(dir, { recursive: true, force: true });
+    // .app 包里有符号链接和只读文件，fs.rm 偶尔删不干净（ENOTEMPTY），交给系统的 rm。
+    await run('/bin/rm', ['-rf', dir]);
     await mkdir(dir, { recursive: true });
     const zip = path.join(dir, 'update.zip');
 
