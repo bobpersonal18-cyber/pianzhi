@@ -1,7 +1,7 @@
 {
   "name": "pianzhi",
   "productName": "片纸",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "把文字排成精美卡片：桌面端 + 微信小程序",
   "author": "bob",
