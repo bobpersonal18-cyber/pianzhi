@@ -59,11 +59,60 @@
     <section class="group write">
       <input id="title" class="field title-field" placeholder="标题（可选）" autocomplete="off">
       <textarea id="body" class="field body-field" spellcheck="false" placeholder="把文字贴在这里，每行一段"></textarea>
+      <div id="ai-bar" class="ai-bar" hidden>
+        <div class="ai-split">
+          <button id="ai-run" class="ai-run" type="button" title="把正文整理成卡片的结构：分页、小标题、要点、重点">AI 排版</button>
+          <button id="ai-more" class="ai-more" type="button" popovertarget="ai-menu" aria-label="更多 AI 选项"><span class="i i-chevron" aria-hidden="true"></span></button>
+        </div>
+        <span id="ai-status" class="ai-status" role="status"></span>
+        <button id="ai-undo" class="link" type="button" hidden>撤销</button>
+      </div>
       <div class="write-foot">
         <input id="source" class="field sm" placeholder="来源（可选）：摘自哪里，或原文链接" autocomplete="off">
         <button id="syntax-btn" class="link" type="button" popovertarget="syntax">写法</button>
       </div>
     </section>
+    <div id="ai-menu" class="pop menu ai-menu" popover>
+      <button type="button" data-ai-mode="layout"><span>整理排版<small>保留原文，加上结构</small></span></button>
+      <button type="button" data-ai-mode="condense"><span>提炼成卡片<small>压缩成要点，适合发图</small></span></button>
+      <button type="button" data-ai-mode="title"><span>只起标题<small>正文不动</small></span></button>
+      <hr>
+      <button id="ai-settings-btn" type="button"><span>AI 设置…</span><span id="ai-provider-name" class="menu-note"></span></button>
+    </div>
+    <div id="ai-settings" class="pop ai-settings" popover>
+      <div class="sheet-head">
+        <h3>AI 设置</h3>
+        <span class="sheet-hint">Key 只保存在这台电脑上</span>
+      </div>
+      <div id="ai-providers" class="ai-providers" role="radiogroup" aria-label="服务"></div>
+      <p id="ai-provider-hint" class="ai-hint" hidden></p>
+      <div class="ai-fields">
+        <label id="ai-base-row" class="ai-field" hidden>
+          <span class="label">地址</span>
+          <input id="ai-base" class="field sm" placeholder="https://…/v1" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="ai-field">
+          <span class="label">模型</span>
+          <span class="ai-inline">
+            <input id="ai-model" class="field sm" list="ai-model-list" autocomplete="off" spellcheck="false">
+            <button id="ai-fetch-models" class="link" type="button">获取</button>
+          </span>
+          <datalist id="ai-model-list"></datalist>
+        </label>
+        <label class="ai-field">
+          <span class="label">Key</span>
+          <span class="ai-inline">
+            <input id="ai-key" class="field sm" type="password" autocomplete="off" spellcheck="false">
+            <button id="ai-key-page" class="link" type="button">去申请</button>
+          </span>
+        </label>
+      </div>
+      <div class="ai-foot">
+        <span id="ai-test-result" class="ai-test-result" role="status"></span>
+        <button id="ai-test" class="btn" type="button">测试</button>
+        <button id="ai-save" class="btn solid" type="button">保存</button>
+      </div>
+    </div>
     <div id="syntax" class="pop syntax" popover>
       <h3>写法</h3>
       <dl>

@@ -98,6 +98,8 @@ function editText(patch) {
 
 // 切到另一条（或新的一条）。空白的旧条目顺手丢掉，不占位置。
 function switchTo(d) {
+  stopAI({ discard: true });
+  forgetAIUndo();
   drafts = [d, ...drafts.filter((x) => x.id !== d.id && !isBlank(x))].slice(0, MAX_DRAFTS);
   saveDrafts();
   $('title').value = d.title;
@@ -282,8 +284,8 @@ function buildControls() {
     }),
   );
 
-  $('title').addEventListener('input', (e) => editText({ title: e.target.value }));
-  $('body').addEventListener('input', (e) => editText({ body: e.target.value }));
+  $('title').addEventListener('input', (e) => { forgetAIUndo(); editText({ title: e.target.value }); });
+  $('body').addEventListener('input', (e) => { forgetAIUndo(); editText({ body: e.target.value }); });
   $('source').addEventListener('input', (e) => editText({ source: e.target.value }));
   $('cover').addEventListener('change', (e) => update({ cover: e.target.checked }));
 
@@ -550,6 +552,234 @@ if (desktop) {
     newDraft(text);
     $('body').focus();
   });
+}
+
+// ---------- AI 排版（桌面端） ----------
+// 主按钮永远是「整理排版」；别的方式在旁边的小菜单里，只管这一次。
+// 结果直接写进编辑框（边生成边显示），之后可以手动改；改之前一直可以撤销。
+
+const ai = desktop?.ai;
+const AI_LABELS = { layout: ['正在整理排版', '已整理好'], condense: ['正在提炼', '已提炼成卡片'], title: ['正在起标题', '已起好标题'] };
+let aiSettings = null;
+let aiJob = null; // { id, mode, before, text, discard }
+let aiUndo = null; // { title, body } AI 改之前的样子
+let aiStreamTimer;
+
+function aiSay(text, { error = false, action = null } = {}) {
+  const st = $('ai-status');
+  st.textContent = text;
+  st.classList.toggle('is-error', error);
+  st.title = error ? text : '';
+  const btn = $('ai-undo');
+  btn.hidden = !action;
+  if (action) {
+    btn.textContent = action.label;
+    btn.onclick = action.run;
+  }
+}
+
+function paintAIBar() {
+  const running = !!aiJob;
+  $('ai-bar').classList.toggle('is-running', running);
+  $('ai-run').textContent = running ? '停止' : 'AI 排版';
+  $('title').readOnly = $('body').readOnly = running;
+}
+
+const providerName = () => aiSettings?.providers[aiSettings.provider]?.name || 'AI';
+
+async function loadAISettings() {
+  aiSettings = await ai.settings();
+  $('ai-provider-name').textContent = providerName();
+}
+
+// 用户自己改了字：撤销没有意义了（也避免把手改的内容冲掉），上一次的提示也一起收起。
+function forgetAIUndo() {
+  if (aiJob) return;
+  aiUndo = null;
+  if (ai) aiSay('');
+}
+
+async function runAI(mode = 'layout') {
+  if (aiJob) return;
+  if (!spec.body.trim() && !(mode === 'title' && spec.title.trim())) {
+    aiSay('先在上面写点东西');
+    $('body').focus();
+    return;
+  }
+  if (!aiSettings) await loadAISettings();
+  if (!aiSettings.hasKey[aiSettings.provider]) {
+    aiSay(`先填一下 ${providerName()} 的 API Key`);
+    openAISettings();
+    return;
+  }
+  const before = { title: spec.title, body: spec.body };
+  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  aiJob = { id, mode, before, text: '', discard: false };
+  aiUndo = null;
+  paintAIBar();
+  aiSay(`${providerName()} ${AI_LABELS[mode][0]}…`);
+
+  const res = await ai.run(id, { mode, title: before.title, body: before.body, size: spec.size, fontSize: spec.fontSize });
+  const job = aiJob;
+  aiJob = null;
+  clearTimeout(aiStreamTimer);
+  paintAIBar();
+  if (job.discard) return; // 中途切到了别的记录
+
+  if (res.error) {
+    showText(before); // 停止或出错都回到原文，不留半截
+    if (res.code === 'aborted') return aiSay('已停止，原文没动');
+    const fix = ['auth', 'nokey', 'model', 'config'].includes(res.code);
+    return aiSay(res.error, { error: true, action: fix ? { label: '去设置', run: openAISettings } : null });
+  }
+  const out = res.result;
+  const next = mode === 'title' ? { title: out.title, body: before.body } : { title: out.title || before.title, body: out.body };
+  showText(next);
+  $('body').scrollTop = 0; // 生成时一路滚到了底，排完回到开头方便从头看
+  aiUndo = before;
+  aiSay(AI_LABELS[mode][1], {
+    action: { label: '撤销', run: () => { showText(aiUndo); aiUndo = null; aiSay('已撤销'); } },
+  });
+}
+
+// 把文字写进编辑框并存进当前记录。
+function showText({ title, body }) {
+  $('title').value = title;
+  $('body').value = body;
+  editText({ title, body });
+}
+
+function stopAI({ discard = false } = {}) {
+  if (!aiJob) return;
+  aiJob.discard ||= discard;
+  ai.stop(aiJob.id);
+}
+
+// 边生成边显示：第一行是「# 标题」就放进标题框，其余放进正文框。预览节流刷新。
+function streamAI({ id, delta, reset }) {
+  if (!aiJob || aiJob.id !== id || aiJob.discard) return;
+  aiJob.text = reset ? '' : aiJob.text + (delta || '');
+  if (aiJob.mode === 'title') return;
+  let text = aiJob.text.replace(/^\s*```[\w-]*\n?/, '');
+  let title = aiJob.before.title;
+  const m = /^\s*#\s+([^\n]*)(\n|$)/.exec(text);
+  if (m) {
+    title = m[1].replace(/\*\*/g, '');
+    text = text.slice(m[0].length);
+  } else if (/^\s*#?$/.test(text)) {
+    text = '';
+  }
+  const body = text.replace(/\n{2,}/g, '\n').replace(/^\n+/, '');
+  $('title').value = title;
+  $('body').value = body;
+  $('body').scrollTop = $('body').scrollHeight;
+  clearTimeout(aiStreamTimer);
+  aiStreamTimer = setTimeout(() => aiJob && update({ title, body }), 250);
+}
+
+// ---- AI 设置 ----
+
+let aiDraft = null; // 面板里还没保存的值
+
+async function openAISettings() {
+  $('ai-menu').hidePopover?.();
+  await loadAISettings();
+  aiDraft = { provider: aiSettings.provider };
+  selectProvider(aiSettings.provider);
+  $('ai-test-result').textContent = '';
+  $('ai-settings').showPopover();
+  (aiSettings.hasKey[aiDraft.provider] ? $('ai-model') : $('ai-key')).focus();
+}
+
+function selectProvider(id) {
+  const p = aiSettings.providers[id];
+  aiDraft.provider = id;
+  $('ai-providers').replaceChildren(
+    ...Object.entries(aiSettings.providers).map(([key, info]) => {
+      const b = button('', () => selectProvider(key));
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(key === id));
+      b.textContent = info.name;
+      if (aiSettings.hasKey[key]) {
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        dot.title = '已填 Key';
+        b.append(dot);
+      }
+      return b;
+    }),
+  );
+  $('ai-provider-hint').hidden = !p.hint;
+  $('ai-provider-hint').textContent = p.hint;
+  $('ai-base-row').hidden = id !== 'custom';
+  $('ai-base').value = id === 'custom' ? aiSettings.baseURL : '';
+  $('ai-model').value = aiSettings.models[id] || p.model;
+  $('ai-model').placeholder = p.model || '模型名';
+  $('ai-model-list').replaceChildren();
+  $('ai-key').value = '';
+  $('ai-key').placeholder = aiSettings.hasKey[id] ? '已保存，不改就留空' : '粘贴 API Key';
+  $('ai-key-page').hidden = !p.keyURL;
+  $('ai-test-result').textContent = '';
+}
+
+function draftConf() {
+  return {
+    provider: aiDraft.provider,
+    model: $('ai-model').value.trim(),
+    baseURL: $('ai-base').value.trim(),
+    key: $('ai-key').value.trim(),
+  };
+}
+
+function aiResult(text, error = false) {
+  const el = $('ai-test-result');
+  el.textContent = text;
+  el.classList.toggle('is-error', error);
+  el.title = text;
+}
+
+async function aiPanelAction(btn, pending, fn) {
+  btn.disabled = true;
+  aiResult(pending);
+  try {
+    await fn();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+if (ai) {
+  $('ai-bar').hidden = false;
+  loadAISettings();
+  ai.onChunk(streamAI);
+  $('ai-run').addEventListener('click', () => (aiJob ? stopAI() : runAI('layout')));
+  for (const b of document.querySelectorAll('[data-ai-mode]')) {
+    b.addEventListener('click', () => {
+      $('ai-menu').hidePopover();
+      runAI(b.dataset.aiMode);
+    });
+  }
+  $('ai-settings-btn').addEventListener('click', openAISettings);
+  $('ai-key-page').addEventListener('click', () => ai.openKeyPage(aiDraft.provider));
+  $('ai-fetch-models').addEventListener('click', (e) => aiPanelAction(e.currentTarget, '正在获取…', async () => {
+    const res = await ai.models(draftConf());
+    if (res.error) return aiResult(res.error, true);
+    $('ai-model-list').replaceChildren(...res.result.map((m) => Object.assign(document.createElement('option'), { value: m })));
+    aiResult(res.result.length ? `找到 ${res.result.length} 个，点模型框可以选` : '没有拿到模型列表，照服务商文档填写', !res.result.length);
+    if (res.result.length) $('ai-model').focus();
+  }));
+  $('ai-test').addEventListener('click', (e) => aiPanelAction(e.currentTarget, '正在测试…', async () => {
+    const res = await ai.test(draftConf());
+    aiResult(res.error || `能用了：${res.result.model}`, !!res.error);
+  }));
+  $('ai-save').addEventListener('click', async () => {
+    const conf = draftConf();
+    aiSettings = await ai.save({ ...conf, key: conf.key || undefined });
+    $('ai-provider-name').textContent = providerName();
+    $('ai-settings').hidePopover();
+    aiSay(aiSettings.hasKey[aiSettings.provider] ? `已保存，现在用 ${providerName()}` : `已保存；${providerName()} 还没填 Key`);
+  });
+  $('ai-key').addEventListener('keydown', (e) => e.key === 'Enter' && $('ai-save').click());
 }
 
 buildControls();

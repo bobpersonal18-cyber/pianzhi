@@ -17,4 +17,14 @@ contextBridge.exposeInMainWorld('pianzhiDesktop', {
   updateState: () => ipcRenderer.invoke('pianzhi:update-state'),
   installUpdate: () => ipcRenderer.invoke('pianzhi:update-install'),
   checkUpdate: () => ipcRenderer.invoke('pianzhi:update-check'),
+  ai: {
+    settings: () => ipcRenderer.invoke('pianzhi:ai-settings'),
+    save: (patch) => ipcRenderer.invoke('pianzhi:ai-save', patch),
+    test: (draft) => ipcRenderer.invoke('pianzhi:ai-test', draft),
+    models: (draft) => ipcRenderer.invoke('pianzhi:ai-models', draft),
+    run: (id, req) => ipcRenderer.invoke('pianzhi:ai-run', id, req),
+    stop: (id) => ipcRenderer.invoke('pianzhi:ai-stop', id),
+    onChunk: on('pianzhi:ai-chunk'),
+    openKeyPage: (provider) => ipcRenderer.invoke('pianzhi:ai-open-key-page', provider),
+  },
 });

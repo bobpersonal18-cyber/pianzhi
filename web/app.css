@@ -52,6 +52,7 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; } /* 否则 display:flex 之类的类样式会盖过 hidden */
 html, body { height: 100%; }
 body {
   background: var(--bg);
@@ -290,6 +291,60 @@ h3 { font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0.0
 }
 .switch:checked { background: var(--primary); }
 .switch:checked::after { transform: translateX(14px); background: var(--on-primary); }
+
+/* ---------- AI 排版（桌面端） ---------- */
+
+.ai-bar { display: flex; align-items: center; gap: 10px; margin-top: 8px; min-height: 30px; }
+.ai-split {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  overflow: hidden;
+  anchor-name: --ai;
+}
+.ai-run { padding: 5px 12px; font-size: 13px; font-weight: 500; }
+.ai-more { padding: 5px 7px; border-left: 1px solid var(--line); color: var(--muted); display: grid; place-items: center; }
+.ai-run:hover:not(:disabled), .ai-more:hover:not(:disabled) { background: var(--bg); color: var(--text); }
+.ai-split:has(:disabled) { opacity: 0.45; }
+.ai-split :disabled { cursor: default; }
+.ai-bar.is-running .ai-split { border-color: var(--text); }
+.ai-bar.is-running .ai-more { display: none; }
+.ai-status { font-size: 12px; color: var(--muted); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ai-status.is-error { color: var(--danger); white-space: normal; }
+.ai-bar #ai-undo { flex: none; }
+.body-field[readonly] { caret-color: transparent; }
+
+.menu.ai-menu { position-anchor: --ai; top: anchor(bottom); left: anchor(left); translate: 0 6px; min-width: 230px; }
+.menu small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--muted); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+.menu-note { font-size: 11.5px; color: var(--muted); }
+
+.ai-settings {
+  position-anchor: --ai;
+  top: anchor(bottom);
+  left: anchor(left);
+  translate: 0 8px;
+  width: 340px;
+  padding: 16px 16px 14px;
+  border-radius: 14px;
+}
+.ai-settings .field { background: var(--panel); }
+.ai-providers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.ai-providers button { padding: 6px 4px; border-radius: 7px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.ai-providers button:hover { color: var(--text); }
+.ai-providers button[aria-checked="true"] { background: var(--primary); color: var(--on-primary); }
+.ai-providers button .dot { display: inline-block; width: 5px; height: 5px; margin-left: 4px; border-radius: 50%; background: currentColor; vertical-align: 2px; opacity: 0.7; }
+.ai-hint { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.ai-fields { display: grid; gap: 8px; margin-top: 12px; }
+.ai-field { display: grid; grid-template-columns: 36px 1fr; align-items: center; gap: 10px; }
+.ai-inline { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ai-inline .link { flex: none; }
+.ai-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ai-test-result { margin-right: auto; font-size: 12px; color: var(--muted); }
+.ai-test-result.is-error { color: var(--danger); }
+.ai-foot .btn { padding: 6px 12px; }
+.btn.solid { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
 
 /* ---------- 右侧预览 ---------- */
 

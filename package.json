@@ -39,7 +39,10 @@
       "package.json",
       "desktop/**",
       "web/**",
-      "core/**"
+      "core/**",
+      "!node_modules/@anthropic-ai/sdk/{src,bin}/**",
+      "!node_modules/@anthropic-ai/sdk/**/*.{js,map,ts,mts,md}",
+      "!node_modules/**/*.{map,d.ts,d.mts}"
     ],
     "mac": {
       "target": [
@@ -92,6 +95,7 @@
     ]
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "electron-updater": "^6.8.11",
     "js-yaml": "^5.5.0"
   },

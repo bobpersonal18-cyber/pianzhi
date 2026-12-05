@@ -3,12 +3,14 @@
 // 出图在本机完成：一个不显示的离屏窗口加载 core/frame.html，PNG 用 CDP 截图，PDF 用打印。
 // 和服务端无头 Chrome 是同一套做法。
 
-import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, globalShortcut, ipcMain, nativeTheme, net, protocol } from 'electron';
+import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, globalShortcut, ipcMain, nativeTheme, net, protocol, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pdfPage } from '../core/templates.js';
 import { createUpdater, openReleasesPage } from './updater.js';
+import { createAI, PROVIDERS } from './ai.js';
+import { publicSettings, resolveConf, saveSettings } from './ai-store.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORIGIN = 'app://pianzhi';
@@ -42,6 +44,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('pianzhi:export-pdf', (_e, spec, name) => exportPdf(spec, name));
   ipcMain.handle('pianzhi:copy', (_e, spec, page) => copyPng(spec, page));
 
+  registerAI();
   Menu.setApplicationMenu(buildMenu());
   if (!app.isPackaged && IS_MAC) app.dock.setIcon(path.join(ROOT, 'build', 'icon.png'));
   createWindow();
@@ -66,6 +69,45 @@ app.on('will-quit', () => {
 app.on('window-all-closed', () => {
   if (!IS_MAC) app.quit();
 });
+
+// ---------- AI 排版 ----------
+// 请求走 net.fetch：用 Chromium 的网络栈，跟着系统代理走（很多人要开代理才连得上 Claude）。
+// 每次排版有一个 id，流式的字通过 pianzhi:ai-chunk 发回页面，点「停止」时按 id 中断。
+
+function registerAI() {
+  // 开发时可以用 PIANZHI_AI_FETCH 指向一个模块，换掉真实请求（测界面用，不花额度）；打包后不认。
+  const mock = !app.isPackaged && process.env.PIANZHI_AI_FETCH;
+  const fetchImpl = mock ? (...args) => import(pathToFileURL(mock).href).then((m) => m.default(...args)) : (...args) => net.fetch(...args);
+  const ai = createAI({ fetch: fetchImpl });
+  const jobs = new Map();
+
+  ipcMain.handle('pianzhi:ai-settings', () => publicSettings());
+  ipcMain.handle('pianzhi:ai-save', (_e, patch) => saveSettings(patch || {}));
+  // 出错时返回 { error, code } 而不是抛出：抛出的错误跨进程后会丢掉 code，还带一串前缀。
+  const settle = (p) => p.then((result) => ({ result }), (err) => ({ error: err.message, code: err.code || 'error' }));
+  ipcMain.handle('pianzhi:ai-test', async (_e, draft) => settle(resolveConf(draft).then(ai.test)));
+  ipcMain.handle('pianzhi:ai-models', async (_e, draft) => settle(resolveConf(draft).then(ai.listModels)));
+  ipcMain.handle('pianzhi:ai-stop', (_e, id) => jobs.get(id)?.abort());
+  ipcMain.handle('pianzhi:ai-run', async (e, id, req) => {
+    const ctrl = new AbortController();
+    jobs.set(id, ctrl);
+    const send = (msg) => !e.sender.isDestroyed() && e.sender.send('pianzhi:ai-chunk', { id, ...msg });
+    try {
+      return await settle(resolveConf().then((conf) => ai.run(conf, req, {
+        signal: ctrl.signal,
+        onText: (delta) => send({ delta }),
+        onReset: () => send({ reset: true }),
+      })));
+    } finally {
+      jobs.delete(id);
+    }
+  });
+  // 只打开各家「获取 API Key」的官方页面
+  ipcMain.handle('pianzhi:ai-open-key-page', (_e, provider) => {
+    const url = PROVIDERS[provider]?.keyURL;
+    if (url) shell.openExternal(url);
+  });
+}
 
 function chromeColors() {
   return CHROME_COLORS[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'];
